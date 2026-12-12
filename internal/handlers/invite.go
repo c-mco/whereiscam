@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net/http"
 	"regexp"
@@ -93,10 +94,48 @@ func parseInvitesTemplate(funcs template.FuncMap) (*template.Template, error) {
 // ── What the public page shows ──
 
 type inviteView struct {
-	Enabled   bool
-	Kind      string // inviteKindInvite or inviteKindLure
-	BookedOut bool
-	Pubs      []string
+	// Configured means invites are switched on at all. The answer card then
+	// renders even when the button is hidden (Home Assistant offline, cheeky
+	// mode), so someone already waiting still sees Cam's answer.
+	Configured bool
+	Enabled    bool
+	Kind       string // inviteKindInvite or inviteKindLure
+	BookedOut  bool
+	Pubs       []string
+	// ShoutsBackAt is when this sender can invite again, after using up
+	// their hourly invites. Zero when they have one left.
+	ShoutsBackAt time.Time
+	ShoutsBackIn string // ShoutsBackAt as "12 minutes"
+}
+
+// OutOfShouts says the sender has used their invites for this hour.
+func (v inviteView) OutOfShouts() bool { return !v.ShoutsBackAt.IsZero() }
+
+func shoutsBackIn(at, now time.Time) string {
+	mins := int(math.Ceil(at.Sub(now).Minutes()))
+	if mins <= 1 {
+		return "a minute"
+	}
+	return fmt.Sprintf("%d minutes", mins)
+}
+
+// shoutsBackAt says when the sender at ip gets an invite back, or the zero
+// time if they still have one this hour.
+func (s *Server) shoutsBackAt(ip string, now time.Time) time.Time {
+	if ip == "" {
+		return time.Time{}
+	}
+	hourAgo := now.Add(-time.Hour)
+	mine, err := s.store.CountInvitesSince(hourAgo, ip)
+	if err != nil || mine < maxInvitesPerIPPerHour {
+		return time.Time{}
+	}
+	// A slot frees when enough of the older invites age past the hour.
+	first, ok, err := s.store.NthInviteSince(hourAgo, ip, mine-maxInvitesPerIPPerHour)
+	if err != nil || !ok {
+		return time.Time{}
+	}
+	return first.Add(time.Hour)
 }
 
 // indexView is what index.html renders. Embedding pub.Status keeps every
@@ -136,17 +175,29 @@ func invitePubs(status pub.Status, kind string) []string {
 	return names
 }
 
-func (s *Server) inviteViewFor(status pub.Status) inviteView {
-	kind, ok := s.inviteMode(status)
-	if !ok {
+func (s *Server) inviteViewFor(r *http.Request, status pub.Status) inviteView {
+	if !s.invitesEnabled() {
 		return inviteView{}
 	}
-	day, _ := s.store.CountInvitesSince(s.now().Add(-24*time.Hour), "")
+	kind, ok := s.inviteMode(status)
+	if !ok {
+		return inviteView{Configured: true}
+	}
+	now := s.now()
+	day, _ := s.store.CountInvitesSince(now.Add(-24*time.Hour), "")
+	backAt := s.shoutsBackAt(s.trustedProxies.ClientIP(r), now)
+	backIn := ""
+	if !backAt.IsZero() {
+		backIn = shoutsBackIn(backAt, now)
+	}
 	return inviteView{
-		Enabled:   true,
-		Kind:      kind,
-		BookedOut: day >= maxInvitesPerDay,
-		Pubs:      invitePubs(status, kind),
+		Configured:   true,
+		Enabled:      true,
+		Kind:         kind,
+		BookedOut:    day >= maxInvitesPerDay,
+		Pubs:         invitePubs(status, kind),
+		ShoutsBackAt: backAt,
+		ShoutsBackIn: backIn,
 	}
 }
 
@@ -346,14 +397,14 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusTooManyRequests, "Cam's booked out for today. Try again tomorrow.")
 		return
 	}
-	mine, _ := s.store.CountInvitesSince(now.Add(-time.Hour), ip)
-	if mine >= maxInvitesPerIPPerHour {
+	if back := s.shoutsBackAt(ip, now); !back.IsZero() {
 		s.inviteMu.Unlock()
-		jsonError(w, http.StatusTooManyRequests, "You've shouted twice this hour already. Give Cam a chance to answer.")
+		jsonError(w, http.StatusTooManyRequests, outOfShoutsMsg(shoutsBackIn(back, now)))
 		return
 	}
 	inv.CreatedAt = now
 	inv, err = s.store.CreateInvite(inv)
+	backAt := s.shoutsBackAt(ip, now)
 	s.inviteMu.Unlock()
 	if err != nil {
 		log.Printf("saving invite failed: %v", err)
@@ -366,12 +417,21 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 	if !notified {
 		msg = "Saved, but Cam's phone didn't buzz. He'll see it next time he checks."
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	resp := map[string]interface{}{
 		"success":  true,
 		"token":    inv.Token,
 		"notified": notified,
 		"message":  msg,
-	})
+	}
+	if !backAt.IsZero() {
+		resp["shouts_back_at"] = backAt.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// outOfShoutsMsg is what a sender sees once they've used their hourly invites.
+func outOfShoutsMsg(in string) string {
+	return "That's your two shouts this hour. Give Cam a chance to answer, then try again in " + in + "."
 }
 
 func inviteWhen(when string) string {

@@ -597,7 +597,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	status.TrackedPubs = s.orderByVisits(status.TrackedPubs)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	view := indexView{Status: status, Invite: s.inviteViewFor(status)}
+	// The invite part of the page is per visitor (their shouts left), so no
+	// shared cache may keep it.
+	w.Header().Set("Cache-Control", "private, no-cache")
+	view := indexView{Status: status, Invite: s.inviteViewFor(r, status)}
 	if err := s.tmpl.Execute(w, view); err != nil {
 		log.Printf("template execution error: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)

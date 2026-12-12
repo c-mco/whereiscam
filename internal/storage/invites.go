@@ -176,6 +176,25 @@ func (db *DB) CountInvitesSince(since time.Time, ip string) (int, error) {
 	return n, err
 }
 
+// NthInviteSince returns the creation time of the sender's (n+1)th oldest
+// invite at or after since (n counts from 0), so callers can work out when an
+// hourly limit frees up again. ok is false when there's no such invite.
+func (db *DB) NthInviteSince(since time.Time, ip string, n int) (t time.Time, ok bool, err error) {
+	var created string
+	err = db.conn.QueryRow(
+		"SELECT created_at FROM invites WHERE created_at >= ? AND ip = ? ORDER BY created_at ASC LIMIT 1 OFFSET ?",
+		since.UTC().Format(time.RFC3339), ip, n,
+	).Scan(&created)
+	if err == sql.ErrNoRows {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	t, err = time.Parse(time.RFC3339, created)
+	return t, err == nil, err
+}
+
 // PruneInvites deletes invites created before cutoff, names, notes and IPs
 // included.
 func (db *DB) PruneInvites(cutoff time.Time) (int64, error) {

@@ -134,8 +134,12 @@ func TestInviteHiddenInCheekyModeShownInStealth(t *testing.T) {
 	srv, _ := inviteServer(t, "home", []string{"zone.home"})
 
 	_ = srv.store.SetOverrideState(storage.OverrideState{Mode: "secret_pint_cheeky"})
-	if strings.Contains(get(t, srv, "/").Body.String(), "invite-section") {
-		t.Error("invite should be hidden in cheeky mode")
+	cheeky := get(t, srv, "/").Body.String()
+	if strings.Contains(cheeky, `id="invite-open"`) || strings.Contains(cheeky, `id="invite-form"`) {
+		t.Error("the invite button and form should be hidden in cheeky mode")
+	}
+	if !strings.Contains(cheeky, `id="invite-result"`) || !strings.Contains(cheeky, "invite.js") {
+		t.Error("someone already waiting should still get the answer card in cheeky mode")
 	}
 	if rec, _ := postInvite(t, srv, "", basicInvite()); rec.Code != http.StatusConflict {
 		t.Errorf("expected 409 in cheeky mode, got %d", rec.Code)
@@ -522,10 +526,96 @@ func TestInviteHintHidesWhileFormIsOpen(t *testing.T) {
 	for _, want := range []string{
 		`document.getElementById("invite-blurb")`,
 		`if (blurb) blurb.hidden = open;`,
-		`if (blurb) blurb.hidden = false;`,
+		// Back at rest, the hint returns with the button, unless the
+		// sender's out of shouts and the out-of-shouts line shows instead.
+		`if (blurb) blurb.hidden = out;`,
+		`if (openBtn) openBtn.hidden = out;`,
+		`if (limitEl) limitEl.hidden = !out;`,
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("invite.js should hide the hint while the form is open: missing %q", want)
+		}
+	}
+}
+
+func TestAnswerCardSurvivesHomeAssistantGoingOffline(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	srv.hassClient = homeassistant.NewClient("http://127.0.0.1:1", "token", 200*time.Millisecond)
+	body := get(t, srv, "/").Body.String()
+	if strings.Contains(body, `id="invite-open"`) {
+		t.Error("no invite button while Cam's whereabouts are unknown")
+	}
+	if !strings.Contains(body, `id="invite-result"`) {
+		t.Error("the answer card should still render so a waiting visitor sees Cam's reply")
+	}
+}
+
+func getFrom(t *testing.T, srv *Server, ip string) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = ip + ":5555"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "private") {
+		t.Errorf("the page varies by visitor, so no shared cache should keep it; got %q", cc)
+	}
+	return rec.Body.String()
+}
+
+func TestOutOfShoutsShowsBeforeTheForm(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	start := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	clock := start
+	srv.now = func() time.Time { return clock }
+
+	if strings.Contains(heroOf(t, getFrom(t, srv, "203.0.113.5")), `data-until=`) {
+		t.Fatal("a fresh sender shouldn't see the out-of-shouts line")
+	}
+
+	_, out := postInvite(t, srv, "203.0.113.5", basicInvite())
+	if _, ok := out["shouts_back_at"]; ok {
+		t.Error("one shout left after the first invite, so no wait yet")
+	}
+	clock = start.Add(10 * time.Minute)
+	_, out = postInvite(t, srv, "203.0.113.5", basicInvite())
+	if out["shouts_back_at"] != start.Add(time.Hour).Format(time.RFC3339) {
+		t.Errorf("the reply should say when the first shout comes back, got %v", out["shouts_back_at"])
+	}
+
+	clock = start.Add(25 * time.Minute)
+	page := getFrom(t, srv, "203.0.113.5")
+	if !strings.Contains(page, "try again in <span class=\"invite-limit-in\">35 minutes</span>") {
+		t.Error("the page should say the sender's out of shouts for 35 more minutes")
+	}
+	if !strings.Contains(page, `id="invite-open" hidden`) {
+		t.Error("the invite button should start hidden while the sender's out of shouts")
+	}
+	if strings.Contains(getFrom(t, srv, "198.51.100.7"), `data-until=`) {
+		t.Error("another sender still gets the button")
+	}
+
+	rec, out := postInvite(t, srv, "203.0.113.5", basicInvite())
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(out["error"].(string), "35 minutes") {
+		t.Errorf("a direct third try should be refused with the wait, got %d %v", rec.Code, out)
+	}
+
+	clock = start.Add(time.Hour + time.Second)
+	if strings.Contains(getFrom(t, srv, "203.0.113.5"), `data-until=`) {
+		t.Error("the button should come back once the first shout is an hour old")
+	}
+	if rec, _ := postInvite(t, srv, "203.0.113.5", basicInvite()); rec.Code != http.StatusOK {
+		t.Errorf("one shout should be back after the hour, got %d", rec.Code)
+	}
+}
+
+func TestShoutsBackIn(t *testing.T) {
+	now := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		in   time.Duration
+		want string
+	}{{30 * time.Second, "a minute"}, {61 * time.Second, "2 minutes"}, {59 * time.Minute, "59 minutes"}} {
+		if got := shoutsBackIn(now.Add(c.in), now); got != c.want {
+			t.Errorf("%v: got %q, want %q", c.in, got, c.want)
 		}
 	}
 }
