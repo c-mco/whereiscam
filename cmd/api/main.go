@@ -64,6 +64,13 @@ func main() {
 		log.Fatalf("Invalid TRUSTED_PROXIES: %v", err)
 	}
 	server.SetTrustedProxies(trustedProxies)
+	server.SetInvites(handlers.InviteSettings{
+		NotifyService: cfg.InviteNotifyService,
+		DashboardURL:  cfg.DashboardURL,
+	})
+	if cfg.InviteNotifyService != "" {
+		log.Printf("Beer invites on: notifying %s", cfg.InviteNotifyService)
+	}
 	if cfg.AdminPassword == "" {
 		log.Printf("Warning: ADMIN_PASSWORD not set; dashboard password login is disabled")
 	}

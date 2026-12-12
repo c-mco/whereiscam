@@ -59,5 +59,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        # Notify calls (beer invites) are printed to mockha.log so you can see
+        # what would have buzzed Cam's phone.
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
+        if not self.path.startswith("/api/services/notify/"):
+            self.send_response(404)
+            self.end_headers()
+            return
+        print("NOTIFY", self.path, body.decode(errors="replace"), flush=True)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b"[]")
+
 
 HTTPServer(("127.0.0.1", port), Handler).serve_forever()

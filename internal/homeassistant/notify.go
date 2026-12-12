@@ -1,0 +1,75 @@
+package homeassistant
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+)
+
+var serviceName = regexp.MustCompile(`^[a-z0-9_]+$`)
+
+// Notification is a message for a Home Assistant notify service, such as the
+// companion app's notify.mobile_app_<phone>.
+type Notification struct {
+	Title   string
+	Message string
+	// URL opens when the notification is tapped (iOS uses "url", Android
+	// uses "clickAction"; both are sent).
+	URL string
+	// Tag replaces an earlier notification with the same tag.
+	Tag string
+}
+
+// Notify sends a notification through a notify service. service may be given
+// as "notify.mobile_app_phone" or just "mobile_app_phone".
+func (c *Client) Notify(ctx context.Context, service string, n Notification) error {
+	service = strings.TrimPrefix(strings.TrimSpace(service), "notify.")
+	if !serviceName.MatchString(service) {
+		return fmt.Errorf("invalid notify service %q", service)
+	}
+
+	data := map[string]any{}
+	if n.URL != "" {
+		data["url"] = n.URL
+		data["clickAction"] = n.URL
+	}
+	if n.Tag != "" {
+		data["tag"] = n.Tag
+		data["group"] = "whereis-cam"
+	}
+	payload := map[string]any{
+		"title":   n.Title,
+		"message": n.Message,
+	}
+	if len(data) > 0 {
+		payload["data"] = data
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	reqURL := fmt.Sprintf("%s/api/services/notify/%s", c.baseURL, service)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("failed to create request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("home assistant notify failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("home assistant notify returned HTTP %d: %s", resp.StatusCode, string(msg))
+	}
+	return nil
+}

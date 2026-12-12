@@ -36,6 +36,11 @@ Styled as **1970s supergraphics meets the Aussie front bar** — gold, orange, b
   - **Absolute Clock-Time Arrivals**: Displays exact Melbourne time (`🕒 First pot poured at 6:42 PM AEDT`) so timestamps never become stale in inboxes.
   - **Single-Click Unsubscribe**: Fully tokenized 1-click unsubscribe links and native RFC `List-Unsubscribe` headers.
   - **3-Hour Anti-Spam Debounce Cooldown**: Prevents alert fatigue per pub visit.
+- 🍺 **Shout Cam a Beer (Invites)**:
+  - When Cam's not at a pub, mates can invite him to one of his locals (or somewhere else), now or later today, with an optional note. When he's already at a pub, the button becomes **"Lure Cam to another pub"**.
+  - The invite buzzes Cam's phone through a Home Assistant notify service (`INVITE_NOTIFY_SERVICE`). Tapping it opens `/dashboard/invites/{id}`, where he answers **On my way**, **Not tonight** or **Come to me instead** (only offered while the site is already showing his pub).
+  - The visitor sees his answer on the page they sent it from, and as a push notification if they already had alerts switched on. No email goes to anyone.
+  - Safeguards: 2 invites an hour per sender, 10 a day overall, a honeypot field, no links, template braces stripped (Home Assistant renders notification text), a Block button per sender, and invites deleted after 7 days. Hidden in cheeky secret-pint mode and when Home Assistant is offline.
 - ⏱️ **Background Autonomous Poller**:
   - Server-side 30s background ticker polls Home Assistant transitions independently of web traffic.
   - Strict alert isolation: `?mock=pub` preview requests are 100% isolated and never trigger subscriber alerts.
@@ -98,6 +103,9 @@ whereiscam/
 | `/api/push/vapid-public-key`| `GET` | Fetch VAPID public key for browser push |
 | `/api/push/subscribe` | `POST` | Register browser push subscription endpoint |
 | `/api/push/unsubscribe` | `POST` | Deactivate browser push subscription endpoint |
+| `/api/invite` | `POST` | Send Cam a beer invite (JSON) |
+| `/api/invite/{token}` | `GET` | Check whether Cam has answered an invite |
+| `/dashboard/invites` | `GET` | Cam's invite list and reply page (login required) |
 | `/sw.js` | `GET` | PWA Service Worker script |
 | `/manifest.json` | `GET` | Web App Manifest |
 | `/health` | `GET` | Health check (`{"status":"ok"}`) |
@@ -126,6 +134,9 @@ RESEND_API_KEY=re_...
 RESEND_FROM=alerts@whereis.cam
 BASE_URL=https://whereis.cam
 
+# Beer invites (optional; empty hides the button)
+INVITE_NOTIFY_SERVICE=notify.mobile_app_cams_iphone
+DASHBOARD_URL=https://whereis.itspartyti.me   # where invite notifications link to; defaults to BASE_URL
 ```
 
 ---

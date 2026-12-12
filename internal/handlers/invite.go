@@ -1,0 +1,607 @@
+package handlers
+
+// "Shout Cam a beer": visitors invite Cam to a pub from the public page, his
+// phone buzzes through Home Assistant, and he answers from the dashboard with
+// one of three set replies that the visitor sees back on the page.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"whereis.cam/internal/alerts"
+	"whereis.cam/internal/homeassistant"
+	"whereis.cam/internal/pub"
+	"whereis.cam/internal/storage"
+	"whereis.cam/web"
+)
+
+const (
+	maxInvitesPerIPPerHour = 2
+	maxInvitesPerDay       = 10
+	inviteRetention        = 7 * 24 * time.Hour
+	maxInviteNameLen       = 40
+	maxInviteNoteLen       = 140
+	maxInvitePubLen        = 60
+	inviteNotifyTimeout    = 8 * time.Second
+
+	inviteKindInvite = "invite" // Cam's not at a pub
+	inviteKindLure   = "lure"   // Cam's at a pub, come to another one
+
+	replyOnMyWay  = "omw"
+	replyNo       = "no"
+	replyComeToMe = "cometome"
+
+	inviteElsewhere = "elsewhere"
+)
+
+// InviteSettings configures beer invites. An empty NotifyService turns them off.
+type InviteSettings struct {
+	NotifyService string
+	DashboardURL  string
+}
+
+// inviteNotifier sends the notification to Cam's phone. *homeassistant.Client
+// satisfies it; tests swap in a fake.
+type inviteNotifier interface {
+	Notify(ctx context.Context, service string, n homeassistant.Notification) error
+}
+
+// SetInvites switches beer invites on and says where they're sent.
+func (s *Server) SetInvites(cfg InviteSettings) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inviteSettings = cfg
+	s.inviteSettings.DashboardURL = strings.TrimRight(cfg.DashboardURL, "/")
+	if s.inviteNotifier == nil && s.hassClient != nil {
+		s.inviteNotifier = s.hassClient
+	}
+}
+
+func (s *Server) invitesEnabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inviteSettings.NotifyService != "" && s.inviteNotifier != nil && s.store != nil
+}
+
+func (s *Server) inviteRoutes() {
+	s.mux.HandleFunc("POST /api/invite", s.handleInviteCreate)
+	s.mux.HandleFunc("GET /api/invite/{token}", s.handleInviteStatus)
+	s.mux.HandleFunc("GET /dashboard/invites", s.handleInvitesDashboard)
+	s.mux.HandleFunc("GET /dashboard/invites/{id}", s.handleInvitesDashboard)
+	s.mux.HandleFunc("POST /dashboard/invites/{id}/reply", s.handleInviteReply)
+	s.mux.HandleFunc("POST /dashboard/invites/{id}/block", s.handleInviteBlock)
+}
+
+func parseInvitesTemplate(funcs template.FuncMap) (*template.Template, error) {
+	return template.New("invites.html").Funcs(funcs).ParseFS(web.FS, "templates/invites.html")
+}
+
+// ── What the public page shows ──
+
+type inviteView struct {
+	Enabled   bool
+	Kind      string // inviteKindInvite or inviteKindLure
+	BookedOut bool
+	Pubs      []string
+}
+
+// indexView is what index.html renders. Embedding pub.Status keeps every
+// existing {{.Headline}}-style field working.
+type indexView struct {
+	pub.Status
+	Invite inviteView
+}
+
+// inviteMode says whether the invite button shows for this status, and which
+// kind. It's hidden when Home Assistant can't be reached (we don't know where
+// Cam is) and in cheeky secret-pint mode (he's busy having a secret one).
+// Stealth mode shows the normal invite, because the page claims he's free.
+func (s *Server) inviteMode(status pub.Status) (string, bool) {
+	if status.Offline || !s.invitesEnabled() {
+		return "", false
+	}
+	if override, err := s.store.GetOverrideState(); err == nil && override.Mode == "secret_pint_cheeky" {
+		return "", false
+	}
+	if status.AtPub {
+		return inviteKindLure, true
+	}
+	return inviteKindInvite, true
+}
+
+// invitePubs lists the pubs a visitor can pick: Cam's tracked locals, minus
+// the one he's at when luring him elsewhere.
+func invitePubs(status pub.Status, kind string) []string {
+	var names []string
+	for _, p := range status.TrackedPubs {
+		if kind == inviteKindLure && status.Pub != nil && strings.EqualFold(p.Name, status.Pub.Name) {
+			continue
+		}
+		names = append(names, p.Name)
+	}
+	return names
+}
+
+func (s *Server) inviteViewFor(status pub.Status) inviteView {
+	kind, ok := s.inviteMode(status)
+	if !ok {
+		return inviteView{}
+	}
+	day, _ := s.store.CountInvitesSince(s.now().Add(-24*time.Hour), "")
+	return inviteView{
+		Enabled:   true,
+		Kind:      kind,
+		BookedOut: day >= maxInvitesPerDay,
+		Pubs:      invitePubs(status, kind),
+	}
+}
+
+// liveStatus is Cam's real status, ignoring ?mock=pub previews, so a preview
+// can't change what an invite or reply does.
+func (s *Server) liveStatus(r *http.Request) (pub.Status, error) {
+	clean := r.Clone(r.Context())
+	u := *r.URL
+	u.RawQuery = ""
+	clean.URL = &u
+	return s.getStatus(clean)
+}
+
+// publicPub is the pub the public page is showing Cam at right now, or "".
+// Cheeky and stealth modes show no pub, so this never gives away more than
+// the page already does.
+func (s *Server) publicPub(r *http.Request) string {
+	status, err := s.liveStatus(r)
+	if err != nil || !status.AtPub || status.Pub == nil {
+		return ""
+	}
+	return status.Pub.Name
+}
+
+// ── Cleaning what visitors type ──
+
+var linkPattern = regexp.MustCompile(`(?i)(https?://|www\.|[a-z0-9-]+\.(com|net|org|io|me|au|ly|co|xyz|app|link|info|biz|ru|cam)\b)`)
+
+var errInviteHasLink = errors.New("no links, sorry")
+
+// cleanInviteText trims, drops control characters and template braces, folds
+// runs of whitespace, and caps the length. Braces go because Home Assistant
+// renders notification text as a template.
+func cleanInviteText(raw string, max int) (string, error) {
+	var b strings.Builder
+	lastSpace := false
+	for _, r := range raw {
+		switch {
+		case r == '{' || r == '}':
+			continue
+		case unicode.IsSpace(r):
+			if !lastSpace {
+				b.WriteRune(' ')
+			}
+			lastSpace = true
+			continue
+		case unicode.IsControl(r) || r == utf8.RuneError:
+			continue
+		}
+		lastSpace = false
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	if utf8.RuneCountInString(out) > max {
+		out = strings.TrimSpace(string([]rune(out)[:max]))
+	}
+	if linkPattern.MatchString(out) {
+		return "", errInviteHasLink
+	}
+	return out, nil
+}
+
+// ── Visitor API ──
+
+type invitePushKeys struct {
+	P256DH string `json:"p256dh"`
+	Auth   string `json:"auth"`
+}
+
+type inviteCreateReq struct {
+	Name      string `json:"name"`
+	Pub       string `json:"pub"`
+	Elsewhere string `json:"elsewhere"`
+	When      string `json:"when"`
+	Note      string `json:"note"`
+	Website   string `json:"website"` // honeypot: people never see it, bots fill it in
+	Push      *struct {
+		Endpoint string         `json:"endpoint"`
+		Keys     invitePushKeys `json:"keys"`
+	} `json:"push"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, body map[string]interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func jsonError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]interface{}{"success": false, "error": msg})
+}
+
+func isJSON(r *http.Request) bool {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return mediaType == "application/json"
+}
+
+func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
+	if !s.invitesEnabled() {
+		jsonError(w, http.StatusServiceUnavailable, "Invites are switched off right now.")
+		return
+	}
+	if !isJSON(r) {
+		jsonError(w, http.StatusUnsupportedMediaType, "Send JSON.")
+		return
+	}
+	var req inviteCreateReq
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "That didn't come through properly. Try again.")
+		return
+	}
+
+	// Bots and blocked senders get the same answer as everyone else, so
+	// they can't tell they're being ignored.
+	sentAnyway := map[string]interface{}{"success": true, "notified": true, "message": "Sent! Cam's phone just buzzed."}
+	if strings.TrimSpace(req.Website) != "" {
+		writeJSON(w, http.StatusOK, sentAnyway)
+		return
+	}
+	ip := s.trustedProxies.ClientIP(r)
+	if s.store.InviteIPBlocked(ip) {
+		writeJSON(w, http.StatusOK, sentAnyway)
+		return
+	}
+
+	status, err := s.liveStatus(r)
+	if err != nil {
+		status.Offline = true
+	}
+	kind, ok := s.inviteMode(status)
+	if !ok {
+		jsonError(w, http.StatusConflict, "Cam can't take invites right now.")
+		return
+	}
+
+	name, err := cleanInviteText(req.Name, maxInviteNameLen)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, "No links in your name, sorry.")
+		return
+	}
+	if name == "" {
+		jsonError(w, http.StatusBadRequest, "Tell Cam who's shouting.")
+		return
+	}
+	note, err := cleanInviteText(req.Note, maxInviteNoteLen)
+	if err != nil {
+		jsonError(w, http.StatusBadRequest, "No links in the note, sorry.")
+		return
+	}
+
+	var pubName string
+	if req.Pub == inviteElsewhere || req.Pub == "" {
+		pubName, err = cleanInviteText(req.Elsewhere, maxInvitePubLen)
+		if err != nil {
+			jsonError(w, http.StatusBadRequest, "Just the pub's name, no links.")
+			return
+		}
+		if pubName == "" {
+			jsonError(w, http.StatusBadRequest, "Which pub?")
+			return
+		}
+	} else {
+		for _, p := range invitePubs(status, kind) {
+			if p == req.Pub {
+				pubName = p
+				break
+			}
+		}
+		if pubName == "" {
+			jsonError(w, http.StatusBadRequest, "Pick one of the pubs on the list, or somewhere else.")
+			return
+		}
+	}
+
+	when := req.When
+	if when != "now" && when != "later" {
+		jsonError(w, http.StatusBadRequest, "Now, or later today?")
+		return
+	}
+
+	inv := storage.Invite{Kind: kind, Name: name, PubName: pubName, When: when, Note: note, IP: ip}
+	if p := req.Push; p != nil && p.Endpoint != "" && len(p.Keys.P256DH) < 200 && len(p.Keys.Auth) < 100 &&
+		p.Keys.P256DH != "" && p.Keys.Auth != "" && alerts.ValidatePushEndpoint(p.Endpoint) == nil {
+		inv.PushEndpoint, inv.PushP256DH, inv.PushAuth = p.Endpoint, p.Keys.P256DH, p.Keys.Auth
+	}
+
+	// The limit checks and the insert go together, so two quick taps can't
+	// both slip under the limit.
+	s.inviteMu.Lock()
+	now := s.now()
+	if _, err := s.store.PruneInvites(now.Add(-inviteRetention)); err != nil {
+		log.Printf("invite pruning failed: %v", err)
+	}
+	day, _ := s.store.CountInvitesSince(now.Add(-24*time.Hour), "")
+	if day >= maxInvitesPerDay {
+		s.inviteMu.Unlock()
+		jsonError(w, http.StatusTooManyRequests, "Cam's booked out for today. Try again tomorrow.")
+		return
+	}
+	mine, _ := s.store.CountInvitesSince(now.Add(-time.Hour), ip)
+	if mine >= maxInvitesPerIPPerHour {
+		s.inviteMu.Unlock()
+		jsonError(w, http.StatusTooManyRequests, "You've shouted twice this hour already. Give Cam a chance to answer.")
+		return
+	}
+	inv.CreatedAt = now
+	inv, err = s.store.CreateInvite(inv)
+	s.inviteMu.Unlock()
+	if err != nil {
+		log.Printf("saving invite failed: %v", err)
+		jsonError(w, http.StatusInternalServerError, "Couldn't save that. Try again in a minute.")
+		return
+	}
+
+	notified := s.notifyCamOfInvite(r.Context(), inv)
+	msg := "Sent! Cam's phone just buzzed."
+	if !notified {
+		msg = "Saved, but Cam's phone didn't buzz. He'll see it next time he checks."
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success":  true,
+		"token":    inv.Token,
+		"notified": notified,
+		"message":  msg,
+	})
+}
+
+func inviteWhen(when string) string {
+	if when == "later" {
+		return "later today"
+	}
+	return "now-ish"
+}
+
+// notifyCamOfInvite buzzes Cam's phone. The invite is already saved, so a
+// failure here only means he finds it on the dashboard instead.
+func (s *Server) notifyCamOfInvite(ctx context.Context, inv storage.Invite) bool {
+	s.mu.Lock()
+	cfg, notifier := s.inviteSettings, s.inviteNotifier
+	s.mu.Unlock()
+
+	title := fmt.Sprintf("Beer invite from %s", inv.Name)
+	if inv.Kind == inviteKindLure {
+		title = fmt.Sprintf("%s wants you at another pub", inv.Name)
+	}
+	msg := fmt.Sprintf("%s, %s.", inv.PubName, inviteWhen(inv.When))
+	if inv.Note != "" {
+		msg += fmt.Sprintf("\n\"%s\"", inv.Note)
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteNotifyTimeout)
+	defer cancel()
+	err := notifier.Notify(ctx, cfg.NotifyService, homeassistant.Notification{
+		Title:   title,
+		Message: msg,
+		URL:     fmt.Sprintf("%s/dashboard/invites/%d", cfg.DashboardURL, inv.ID),
+		Tag:     fmt.Sprintf("whereis-invite-%d", inv.ID),
+	})
+	if err != nil {
+		log.Printf("invite %d: notifying Cam failed: %v", inv.ID, err)
+		return false
+	}
+	return true
+}
+
+// replyText is what the visitor sees once Cam answers.
+func replyText(inv storage.Invite) string {
+	switch inv.Reply {
+	case replyOnMyWay:
+		if inv.When == "later" {
+			return fmt.Sprintf("Cam's in. He'll see you at %s later.", inv.PubName)
+		}
+		return fmt.Sprintf("Cam's on his way to %s. Get one in for him.", inv.PubName)
+	case replyNo:
+		return "Cam can't make it this time. Cheers for the shout though!"
+	case replyComeToMe:
+		return fmt.Sprintf("Cam's staying put. Come join him at %s instead.", inv.ReplyPub)
+	}
+	return ""
+}
+
+func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		jsonError(w, http.StatusServiceUnavailable, "Invites are switched off right now.")
+		return
+	}
+	inv, err := s.store.InviteByToken(r.PathValue("token"))
+	if err != nil || s.now().Sub(inv.CreatedAt) > inviteRetention {
+		jsonError(w, http.StatusNotFound, "That invite has expired.")
+		return
+	}
+	body := map[string]interface{}{"success": true, "status": "waiting", "pub": inv.PubName}
+	if inv.Replied() {
+		body["status"] = "replied"
+		body["reply"] = inv.Reply
+		body["reply_text"] = replyText(inv)
+		body["replied_at"] = pub.FormatClockTime(inv.RepliedAt)
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// ── Cam's side ──
+
+type inviteRow struct {
+	storage.Invite
+	WhenText  string
+	SentAt    string
+	ReplyText string
+	Blocked   bool
+	Focused   bool
+}
+
+type invitesViewData struct {
+	Invites    []inviteRow
+	CurrentPub string
+	Enabled    bool
+}
+
+func (s *Server) handleInvitesDashboard(w http.ResponseWriter, r *http.Request) {
+	if !s.isAuthenticated(r) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = s.loginTmpl.Execute(w, map[string]interface{}{"Error": ""})
+		return
+	}
+	if s.store == nil {
+		http.Error(w, "Storage unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	focus, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+
+	list, err := s.store.RecentInvites(50)
+	if err != nil {
+		log.Printf("listing invites failed: %v", err)
+	}
+	data := invitesViewData{CurrentPub: s.publicPub(r), Enabled: s.invitesEnabled()}
+	for _, inv := range list {
+		if s.now().Sub(inv.CreatedAt) > inviteRetention {
+			continue
+		}
+		row := inviteRow{
+			Invite:    inv,
+			WhenText:  inviteWhen(inv.When),
+			SentAt:    pub.FormatClockTime(inv.CreatedAt),
+			ReplyText: replyText(inv),
+			Blocked:   s.store.InviteIPBlocked(inv.IP),
+			Focused:   inv.ID == focus,
+		}
+		// Put the invite the notification pointed at first.
+		if row.Focused {
+			data.Invites = append([]inviteRow{row}, data.Invites...)
+		} else {
+			data.Invites = append(data.Invites, row)
+		}
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := s.invitesTmpl.Execute(w, data); err != nil {
+		log.Printf("invites template execution error: %v", err)
+	}
+}
+
+// inviteForAdmin checks the request is Cam's and finds the invite it names.
+func (s *Server) inviteForAdmin(w http.ResponseWriter, r *http.Request) (storage.Invite, bool) {
+	if !s.isAuthenticated(r) {
+		jsonError(w, http.StatusUnauthorized, "Unauthorized")
+		return storage.Invite{}, false
+	}
+	// Only same-site scripts can send JSON here; a form on another site can't.
+	if !isJSON(r) {
+		jsonError(w, http.StatusUnsupportedMediaType, "Send JSON.")
+		return storage.Invite{}, false
+	}
+	if s.store == nil {
+		jsonError(w, http.StatusServiceUnavailable, "Storage unavailable")
+		return storage.Invite{}, false
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	inv, err := s.store.InviteByID(id)
+	if err != nil {
+		jsonError(w, http.StatusNotFound, "That invite has gone (they're kept for a week).")
+		return storage.Invite{}, false
+	}
+	return inv, true
+}
+
+func (s *Server) handleInviteReply(w http.ResponseWriter, r *http.Request) {
+	inv, ok := s.inviteForAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Reply string `json:"reply"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	replyPub := ""
+	switch req.Reply {
+	case replyOnMyWay, replyNo:
+	case replyComeToMe:
+		// Only offer a pub the public page is already showing.
+		replyPub = s.publicPub(r)
+		if replyPub == "" {
+			jsonError(w, http.StatusConflict, "The site isn't showing you at a pub, so there's nowhere to send them.")
+			return
+		}
+	default:
+		jsonError(w, http.StatusBadRequest, "Unknown reply")
+		return
+	}
+
+	answered, err := s.store.ReplyToInvite(inv.ID, req.Reply, replyPub, s.now())
+	if err != nil {
+		log.Printf("invite %d: saving reply failed: %v", inv.ID, err)
+		jsonError(w, http.StatusInternalServerError, "Couldn't save the reply.")
+		return
+	}
+	if !answered {
+		jsonError(w, http.StatusConflict, "You've already answered this one.")
+		return
+	}
+	inv.Reply, inv.ReplyPub = req.Reply, replyPub
+	text := replyText(inv)
+
+	if inv.PushEndpoint != "" && s.pushService != nil {
+		endpoint, p256dh, auth := inv.PushEndpoint, inv.PushP256DH, inv.PushAuth
+		s.goAlert(func() {
+			if err := s.pushService.SendDirect(endpoint, p256dh, auth, alerts.PushPayload{
+				Title: "Cam answered your beer invite",
+				Body:  text,
+				URL:   "/",
+			}); err != nil {
+				log.Printf("invite %d: reply push failed: %v", inv.ID, err)
+			}
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "reply_text": text})
+}
+
+func (s *Server) handleInviteBlock(w http.ResponseWriter, r *http.Request) {
+	inv, ok := s.inviteForAdmin(w, r)
+	if !ok {
+		return
+	}
+	if inv.IP == "" {
+		jsonError(w, http.StatusConflict, "No address saved for this one, so there's nothing to block.")
+		return
+	}
+	if err := s.store.BlockInviteIP(inv.IP, s.now()); err != nil {
+		log.Printf("invite %d: block failed: %v", inv.ID, err)
+		jsonError(w, http.StatusInternalServerError, "Couldn't block them.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
+}

@@ -33,6 +33,13 @@ type Config struct {
 	// TrustedProxies lists IPs or CIDRs of reverse proxies (e.g. Authelia) whose
 	// Remote-User and client-IP headers are honoured. Empty means trust none.
 	TrustedProxies []string
+	// InviteNotifyService is the Home Assistant notify service that beer
+	// invites go to, e.g. notify.mobile_app_cams_iphone. Empty turns the
+	// invite button off.
+	InviteNotifyService string
+	// DashboardURL is where Cam opens the dashboard (it may sit behind
+	// Authelia on another host). Invite notifications link to it.
+	DashboardURL string
 }
 
 // Load reads configuration from environment variables, optionally loading from
@@ -58,7 +65,10 @@ func Load() (*Config, error) {
 		MinDwellTime:    5 * time.Minute,
 		DBPath:          getEnv("DB_PATH", "data/whereiscam.db"),
 		AdminPassword:   getEnv("ADMIN_PASSWORD", getEnv("DASHBOARD_PASSWORD", "")),
+
+		InviteNotifyService: getEnv("INVITE_NOTIFY_SERVICE", ""),
 	}
+	cfg.DashboardURL = strings.TrimRight(getEnv("DASHBOARD_URL", cfg.BaseURL), "/")
 
 	if ttlStr := os.Getenv("CACHE_TTL_SECONDS"); ttlStr != "" {
 		if ttlSec, err := strconv.Atoi(strings.TrimSpace(ttlStr)); err == nil && ttlSec >= 0 {
