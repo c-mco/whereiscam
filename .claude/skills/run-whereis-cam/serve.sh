@@ -36,7 +36,7 @@ case "${1:-start}" in
     # Run from RUN_DIR, not the repo: the server loads ./.env and legacy ./data/*.json
     # from its working directory, which would pull in real credentials/subscribers.
     (cd "$RUN_DIR" && HASS_URL="http://127.0.0.1:$HA_PORT" HASS_TOKEN=dummy PORT="$APP_PORT" \
-      ADMIN_PASSWORD=testpass DB_PATH=./data/test.db \
+      ADMIN_PASSWORD=testpass DB_PATH=./data/test.db ALLOW_MOCK_PREVIEW=1 \
       nohup ./whereis >"$RUN_DIR/server.log" 2>&1 &)
 
     for _ in $(seq 1 60); do

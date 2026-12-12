@@ -143,10 +143,10 @@ async function sweepDashboard(browser, vp) {
   };
 
   for (const mode of ["secret_pint_stealth", "secret_pint_cheeky"]) {
-    await page.locator(`button[onclick="setSecretPint('${mode}')"]`).click().catch(() => finding(`[${tag}] ${mode} not clickable`));
+    await page.locator(`button[data-click="secret-pint"][data-mode="${mode}"]`).click().catch(() => finding(`[${tag}] ${mode} not clickable`));
     await toast(mode);
   }
-  await page.locator('button[onclick="clearOverride()"]').first().click().catch(() => finding(`[${tag}] clear override not clickable`));
+  await page.locator('button[data-click="clear-override"]').first().click().catch(() => finding(`[${tag}] clear override not clickable`));
   await toast("clear override");
 
   await page.selectOption("#pubSelect", { index: 1 });
@@ -168,7 +168,7 @@ async function sweepDashboard(browser, vp) {
   }
   await page.screenshot({ path: path.join(SHOTS, `sweep_${vp}_dashboard.png`), fullPage: true });
 
-  await page.locator('button[onclick="clearOverride()"]').first().click().catch(() => {});
+  await page.locator('button[data-click="clear-override"]').first().click().catch(() => {});
   await page.waitForTimeout(1200);
   await ctx.close();
 }

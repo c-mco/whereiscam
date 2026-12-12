@@ -672,6 +672,7 @@ func TestManualPubOverride(t *testing.T) {
 
 	// Known pub zone: coordinates come from the tracked zone
 	vicReq := httptest.NewRequest(http.MethodPost, "/api/admin/override", strings.NewReader(`{"mode":"manual_pub","pub_name":"the vic"}`))
+	vicReq.Header.Set("Content-Type", "application/json")
 	vicReq.AddCookie(cookie)
 	srv.Handler().ServeHTTP(httptest.NewRecorder(), vicReq)
 
@@ -698,6 +699,7 @@ func TestClearOverrideResyncsPubState(t *testing.T) {
 	cookie := loginAdmin(t, srv)
 	for _, body := range []string{`{"mode":"secret_pint_stealth"}`, `{"mode":"clear"}`} {
 		req := httptest.NewRequest(http.MethodPost, "/api/admin/override", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		req.AddCookie(cookie)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
@@ -773,6 +775,7 @@ func TestAdminTools(t *testing.T) {
 	// 4. Test push must refuse non-push-service endpoints (SSRF)
 	ssrfBody := strings.NewReader(`{"endpoint":"http://10.0.0.5:8123/api/states","keys":{"p256dh":"x","auth":"y"}}`)
 	ssrfReq := httptest.NewRequest(http.MethodPost, "/api/admin/test-push", ssrfBody)
+	ssrfReq.Header.Set("Content-Type", "application/json")
 	ssrfReq.AddCookie(cookie)
 	ssrfRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(ssrfRec, ssrfReq)

@@ -129,3 +129,22 @@ func TestPrereleaseNeedsItsOwnDatabase(t *testing.T) {
 		t.Fatal("an unknown role should be refused")
 	}
 }
+
+func TestDashboardHost(t *testing.T) {
+	cases := []struct {
+		base, dash, want string
+	}{
+		{"https://whereis.cam", "https://whereis.itspartyti.me", "whereis.itspartyti.me"},
+		{"https://whereis.cam", "https://Whereis.ItsPartyTi.me/", "whereis.itspartyti.me"},
+		// Dashboard on the public host (the default): no host check, or the
+		// one host there is would lock Cam out.
+		{"https://whereis.cam", "https://whereis.cam", ""},
+		{"https://whereis.cam", "", ""},
+	}
+	for _, tc := range cases {
+		c := &Config{BaseURL: tc.base, DashboardURL: tc.dash}
+		if got := c.DashboardHost(); got != tc.want {
+			t.Errorf("base %q dash %q: got %q, want %q", tc.base, tc.dash, got, tc.want)
+		}
+	}
+}

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{if .Build.Prerelease}}[Pre-release] {{end}}JSON API - whereis.cam</title>
+  <meta name="description" content="whereis.cam's free JSON API: which pub Cam is at, as JSON. No key needed.">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  {{if .Build.Prerelease}}<meta name="robots" content="noindex, nofollow">{{end}}
+  <link rel="stylesheet" href="{{asset "style.css"}}">
+  <style>
+    .api-doc { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+    .api-doc .card { text-align: left; }
+    .api-doc h1 { font-size: 2rem; margin: 10px 0 6px; }
+    .api-doc h2 { font-size: 1.3rem; margin: 32px 0 8px; }
+    .api-doc h3 { font-size: 1.05rem; margin: 22px 0 6px; }
+    .api-doc p, .api-doc li { line-height: 1.55; }
+    .api-doc ul { padding-left: 1.2em; }
+    .api-doc code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+    .api-doc pre { overflow-x: auto; padding: 12px 14px; border-radius: 8px; background: rgba(35, 19, 9, 0.08); font-size: 0.85rem; line-height: 1.45; }
+    .api-doc pre code { overflow-wrap: normal; }
+    .api-doc table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 0.92rem; }
+    .api-doc th, .api-doc td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid rgba(35, 19, 9, 0.15); }
+    .api-doc .table-wrap { overflow-x: auto; }
+    .api-doc a { color: var(--burnt-orange); }
+    .api-endpoint { display: inline-block; font-weight: bold; }
+    .api-back { display: inline-block; margin-top: 28px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <main class="saloon-container api-doc">
+    <div class="card">
+      <div class="status-intro">JSON API</div>
+      <h1 class="pub-hero-name">Where's Cam, as JSON</h1>
+      <p>whereis.cam has a small, free API for anyone who wants Cam's pub status in their own thing: a widget, a bot, a lamp that glows when he's at the pub. No key, no sign-up.</p>
+      <p>Please be kind to it: the status only changes every few seconds, so polling once every 15 seconds or slower is plenty.</p>
+
+      <h2 id="status">Pub status</h2>
+      <p><code class="api-endpoint">GET <a href="/api/status">/api/status</a></code></p>
+      <pre><code>curl https://whereis.cam/api/status</code></pre>
+      <p>When Cam's at a pub:</p>
+      <pre><code>{
+  "at_pub": true,
+  "pub": {
+    "name": "The Vic",
+    "entity_id": "zone.the_vic",
+    "latitude": -37.7668,
+    "longitude": 144.9589,
+    "address": "380 Victoria St, Brunswick",
+    "icon": "mdi:glass-mug-variant",
+    "since": "2026-12-12T04:28:14Z",
+    "duration": "20m",
+    "arrived_at": "3:28 PM AEDT"
+  },
+  "headline": "Cam is at the pub!",
+  "subtext": "Pints are pouring at The Vic. Pull up a stool and join him!",
+  "directions": {
+    "primary": "https://www.openstreetmap.org/directions?…",
+    "open_street_map": "https://www.openstreetmap.org/directions?…",
+    "apple_maps": "https://maps.apple.com/?daddr=…",
+    "google_maps": "https://www.google.com/maps/dir/?api=1&amp;destination=…",
+    "citymapper": "https://citymapper.com/directions?endcoord=…"
+  },
+  "tracked_pubs": [
+    {
+      "name": "The Vic",
+      "entity_id": "zone.the_vic",
+      "latitude": -37.7668,
+      "longitude": 144.9589,
+      "address": "380 Victoria St, Brunswick",
+      "map_url": "https://www.google.com/maps/search/?api=1&amp;query=…"
+    }
+  ],
+  "checked_at": "2026-12-12T04:48:14Z"
+}</code></pre>
+      <p>When he isn't, <code>at_pub</code> is <code>false</code> and <code>pub</code> and <code>directions</code> are left out:</p>
+      <pre><code>{
+  "at_pub": false,
+  "headline": "Cam's not at a pub. Weird.",
+  "subtext": "All quiet on the Brunswick front. Keep your phone handy.",
+  "tracked_pubs": [ … ],
+  "checked_at": "2026-12-12T04:48:14Z"
+}</code></pre>
+
+      <h3>Fields</h3>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>Field</th><th>What it is</th></tr></thead>
+        <tbody>
+          <tr><td><code>at_pub</code></td><td><code>true</code> when the site says Cam is at a pub.</td></tr>
+          <tr><td><code>pub</code></td><td>The pub he's at. Only there when <code>at_pub</code> is true.</td></tr>
+          <tr><td><code>pub.name</code>, <code>pub.address</code></td><td>The pub's name and street address. The address can be empty.</td></tr>
+          <tr><td><code>pub.latitude</code>, <code>pub.longitude</code></td><td>The pub's own location. Never Cam's. Can be <code>0</code> when the pub has none on file.</td></tr>
+          <tr><td><code>pub.entity_id</code>, <code>pub.icon</code></td><td>The pub's ID and icon in Cam's Home Assistant. The ID stays the same, so it's the one to match on.</td></tr>
+          <tr><td><code>pub.since</code></td><td>When he got there, as an RFC 3339 time in UTC.</td></tr>
+          <tr><td><code>pub.duration</code>, <code>pub.arrived_at</code></td><td>How long he's been there and his arrival time in Melbourne time, worded for people (<code>"1h 5m"</code>, <code>"3:28 PM AEDT"</code>).</td></tr>
+          <tr><td><code>headline</code>, <code>subtext</code></td><td>The lines the home page shows. They change wording from time to time, so don't parse them.</td></tr>
+          <tr><td><code>directions</code></td><td>Directions links to the pub for several map apps. <code>primary</code> is the one the site uses by default.</td></tr>
+          <tr><td><code>tracked_pubs</code></td><td>Every pub the site watches, most visited first, with a map link each.</td></tr>
+          <tr><td><code>checked_at</code></td><td>When this answer was worked out, RFC 3339 in UTC.</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>New fields may turn up over time, so ignore ones you don't know.</p>
+
+      <h3>Caching and freshness</h3>
+      <ul>
+        <li>The server reads Home Assistant at most every 15 seconds and answers from that between reads. <code>checked_at</code> tells you how fresh an answer is.</li>
+        <li><code>?fresh=1</code> asks for a new read, but the server does that at most once every 5 seconds across everyone. Asking more often just gets the cached answer.</li>
+        <li>Responses carry <code>Cache-Control: no-cache</code>.</li>
+      </ul>
+
+      <h3>From a web page</h3>
+      <p>The status sends <code>Access-Control-Allow-Origin: *</code>, so any site can <code>fetch</code> it directly from the browser. It never needs cookies.</p>
+      <pre><code>const res = await fetch("https://whereis.cam/api/status");
+const status = await res.json();
+if (status.at_pub) console.log(`Cam is at ${status.pub.name}`);</code></pre>
+
+      <h3>When it can't tell</h3>
+      <p>If the server can't reach Home Assistant, you get <code>503</code> with:</p>
+      <pre><code>{ "error": "pub beacon temporarily unavailable" }</code></pre>
+      <p>Try again a little later.</p>
+
+      <h2 id="health">Health</h2>
+      <p><code class="api-endpoint">GET <a href="/health">/health</a></code> answers <code>200</code> with a small JSON body while the site is up. It doesn't check Home Assistant.</p>
+
+      <h2 id="site">The site's own endpoints</h2>
+      <p>These power the forms and buttons on the home page. They're described here so you know what they do, but they're meant for the site itself, not for other apps.</p>
+      <div class="table-wrap">
+      <table>
+        <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /api/alerts/subscribe</code></td><td>Signs an email address up for "Cam's at the pub" emails. Body <code>{"email": "…"}</code>. Nothing starts until the address clicks the link in the confirmation email, and the answer is the same whether or not the address was already signed up.</td></tr>
+          <tr><td><code>GET /confirm</code>, <code>GET /unsubscribe</code></td><td>Pages behind the links in alert emails. They take a <code>token</code> from the email and ask you to press a button, which sends a <code>POST</code> to the same address.</td></tr>
+          <tr><td><code>GET /api/push/vapid-public-key</code></td><td>The key browsers need to turn on push notifications: <code>{"public_key": "…"}</code>.</td></tr>
+          <tr><td><code>POST /api/push/subscribe</code></td><td>Saves a browser's push subscription (the JSON from <code>PushSubscription.toJSON()</code>). Only well-known push services are accepted.</td></tr>
+          <tr><td><code>POST /api/push/unsubscribe</code></td><td>Removes one. Body <code>{"endpoint": "…"}</code>.</td></tr>
+          <tr><td><code>POST /api/invite</code></td><td>Shouts Cam a beer: buzzes his phone with who, which pub, now or later, and a short note. Only works while the invite button shows on the home page.</td></tr>
+          <tr><td><code>GET /api/invite/{token}</code></td><td>Whether Cam has answered that invite yet.</td></tr>
+          <tr><td><code>POST /api/invite/{token}/notify</code></td><td>Asks for a push notification when he answers.</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <h3>Rules for these</h3>
+      <ul>
+        <li>Send JSON with <code>Content-Type: application/json</code>, except the email links, which use the page's own form. Bodies over 64 KB are refused with <code>413</code>.</li>
+        <li>Browsers can only send them from whereis.cam itself. A <code>POST</code> from another site's page gets <code>403</code>.</li>
+        <li>They're rate limited: a few email sign-ups per visitor every 10 minutes and 60 an hour across the site, 10 push subscriptions per visitor an hour, and two beer invites per visitor an hour with 10 a day in total. Over a limit you get <code>429</code>.</li>
+        <li>Errors look like <code>{"success": false, "error": "…"}</code>, with a message written for people.</li>
+      </ul>
+
+      <h2 id="privacy">What the API doesn't share</h2>
+      <p>Cam's own location never leaves the server: only pub locations do, and only for the pubs the site already shows. The API says nothing about where he is when he isn't at a pub.</p>
+
+      <a href="/" class="api-back">&larr; Back to whereis.cam</a>
+    </div>
+  </main>
+</body>
+</html>

@@ -477,7 +477,7 @@
       </div>
       <div>
         {{if ne .Override.Mode "none"}}
-          <button type="button" class="btn-dash-action btn-public-site" onclick="clearOverride()">Resume Auto Radar &rarr;</button>
+          <button type="button" class="btn-dash-action btn-public-site" data-click="clear-override">Resume Auto Radar &rarr;</button>
         {{else}}
           <span style="font-size: 0.85rem; color: var(--text-muted);">Tracking: {{.PersonEntity}}</span>
         {{end}}
@@ -522,17 +522,17 @@
             Freeze or cloak your public radar so your location won't update and subscribers won't get alerted.
           </p>
           <div class="secret-modes-row">
-            <button type="button" class="btn-secret-mode {{if eq .Override.Mode "secret_pint_stealth"}}active{{end}}" onclick="setSecretPint('secret_pint_stealth')">
+            <button type="button" class="btn-secret-mode {{if eq .Override.Mode "secret_pint_stealth"}}active{{end}}" data-click="secret-pint" data-mode="secret_pint_stealth">
               <span class="btn-secret-title">1. Stealth Mode</span>
               <span class="btn-secret-desc">"Cam's not at a pub." Pure silent off-duty stealth.</span>
             </button>
-            <button type="button" class="btn-secret-mode {{if eq .Override.Mode "secret_pint_cheeky"}}active{{end}}" onclick="setSecretPint('secret_pint_cheeky')">
+            <button type="button" class="btn-secret-mode {{if eq .Override.Mode "secret_pint_cheeky"}}active{{end}}" data-click="secret-pint" data-mode="secret_pint_cheeky">
               <span class="btn-secret-title">2. Cheeky Mode</span>
               <span class="btn-secret-desc">"Cam's at a pub but not telling where!" Mystery pint.</span>
             </button>
           </div>
           {{if or (eq .Override.Mode "secret_pint_stealth") (eq .Override.Mode "secret_pint_cheeky")}}
-            <button type="button" class="btn-clear-dash" onclick="clearOverride()">Turn Off Secret Pint Mode & Resume Radar</button>
+            <button type="button" class="btn-clear-dash" data-click="clear-override">Turn Off Secret Pint Mode & Resume Radar</button>
           {{end}}
         </div>
 
@@ -545,10 +545,10 @@
           <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 14px;">
             Visiting a new watering hole or want to force a specific pub location manually?
           </p>
-          <form id="manualPubForm" onsubmit="submitManualPub(event)">
+          <form id="manualPubForm">
             <div class="control-form-group">
               <label for="pubSelect" class="control-label">Pick Tracked Pub</label>
-              <select id="pubSelect" class="control-select" onchange="onPubSelectChange()">
+              <select id="pubSelect" class="control-select">
                 <option value="">-- Choose known pub or Custom --</option>
                 {{range .TrackedPubs}}
                   <option value="{{.Name}}" data-address="{{.Address}}">{{.Name}}</option>
@@ -575,7 +575,7 @@
             <div style="margin-top: 16px;">
               <button type="submit" class="btn-primary-dash">Set Pub Override Now &rarr;</button>
               {{if eq .Override.Mode "manual_pub"}}
-                <button type="button" class="btn-clear-dash" onclick="clearOverride()">Clear Override & Return to Auto Radar</button>
+                <button type="button" class="btn-clear-dash" data-click="clear-override">Clear Override & Return to Auto Radar</button>
               {{end}}
             </div>
           </form>
@@ -596,7 +596,7 @@
             <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">
               Sends a single test email without broadcasting to subscribers.
             </p>
-            <form onsubmit="sendTestEmail(event)" style="display: flex; gap: 8px;">
+            <form id="testEmailForm" style="display: flex; gap: 8px;">
               <input type="email" id="testEmailInput" class="control-input" placeholder="cam@example.com" required style="flex: 1;">
               <button type="submit" class="btn-dash-action btn-public-site" style="white-space: nowrap;">Send Email &rarr;</button>
             </form>
@@ -607,7 +607,7 @@
             <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">
               Subscribes this browser and sends an immediate test push notification directly through the server VAPID gateway without broadcasting to anyone else.
             </p>
-            <button type="button" class="btn-primary-dash" id="btnTestPush" onclick="triggerTestPush()" style="padding: 10px 14px; font-size: 0.85rem;">
+            <button type="button" class="btn-primary-dash" id="btnTestPush" data-click="test-push" style="padding: 10px 14px; font-size: 0.85rem;">
               🔔 Send Test Push To My Browser &rarr;
             </button>
           </div>
@@ -723,7 +723,7 @@
                 </td>
                 <td style="text-align: right;">
                   {{if .Active}}
-                    <button type="button" class="btn-dash-action btn-logout" style="padding: 4px 10px; font-size: 0.75rem;" onclick="removeSubscriber({{.ID}})">Deactivate</button>
+                    <button type="button" class="btn-dash-action btn-logout" style="padding: 4px 10px; font-size: 0.75rem;" data-click="remove-subscriber" data-id="{{.ID}}">Deactivate</button>
                   {{end}}
                 </td>
               </tr>
@@ -747,7 +747,7 @@
 
   <div id="toast"></div>
 
-  <script>
+  <script nonce="{{.Nonce}}">
     let toastTimer = null;
     function showToast(msg) {
       const t = document.getElementById('toast');
@@ -964,6 +964,22 @@
         showToast('Network error: ' + err.message);
       }
     }
+
+    // Buttons say what they do with data-click rather than inline onclick
+    // attributes, which the Content-Security-Policy doesn't allow.
+    const clickActions = {
+      "clear-override": () => clearOverride(),
+      "secret-pint": (el) => setSecretPint(el.dataset.mode),
+      "test-push": () => triggerTestPush(),
+      "remove-subscriber": (el) => removeSubscriber(Number(el.dataset.id)),
+    };
+    document.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-click]");
+      if (el && Object.hasOwn(clickActions, el.dataset.click)) clickActions[el.dataset.click](el, e);
+    });
+    document.getElementById("manualPubForm")?.addEventListener("submit", submitManualPub);
+    document.getElementById("pubSelect")?.addEventListener("change", onPubSelectChange);
+    document.getElementById("testEmailForm")?.addEventListener("submit", sendTestEmail);
   </script>
 </body>
 </html>

@@ -366,3 +366,28 @@ func TestHaversineVicToInnerNorth(t *testing.T) {
 		t.Fatalf("expected ~104 m between The Vic and Inner North, got %.1f", d)
 	}
 }
+
+// A pub zone saved without coordinates must never make the status fall back to
+// Cam's own GPS position: the site only shows where pubs are, not where he is.
+func TestDetectorNeverExposesPersonGPS(t *testing.T) {
+	states := sampleStates("The Vic", []string{"zone.the_vic"})
+	for i := range states {
+		if states[i].EntityID == "zone.the_vic" {
+			delete(states[i].Attributes, "latitude")
+			delete(states[i].Attributes, "longitude")
+		}
+	}
+
+	status := NewDetector("person.cam", nil, nil).Detect(states)
+	if !status.AtPub || status.Pub == nil {
+		t.Fatalf("expected Cam at The Vic, got %+v", status)
+	}
+	if status.Pub.Latitude != 0 || status.Pub.Longitude != 0 {
+		t.Errorf("expected no coordinates for a zone without any, got %v,%v", status.Pub.Latitude, status.Pub.Longitude)
+	}
+	for _, link := range []string{status.Directions.GoogleMaps, status.Directions.AppleMaps, status.Directions.OpenStreetMap, status.Directions.Citymapper} {
+		if strings.Contains(link, "-37.7698") || strings.Contains(link, "144.9458") {
+			t.Errorf("directions leak Cam's GPS fix: %s", link)
+		}
+	}
+}
