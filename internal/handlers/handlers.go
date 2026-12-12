@@ -36,6 +36,8 @@ type Server struct {
 	pushService   *alerts.PushService
 	store         *storage.DB
 	adminPassword string
+	staticFS      fs.FS
+	staticETags   map[string]string
 	tmpl          *template.Template
 	dashTmpl      *template.Template
 	loginTmpl     *template.Template
@@ -79,17 +81,24 @@ type loginFailure struct {
 
 // NewServer initializes templates, routes, and dependencies.
 func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsService *alerts.Service, pushService *alerts.PushService, store *storage.DB, adminPassword string) (*Server, error) {
-	tmpl, err := template.ParseFS(web.FS, "templates/index.html")
+	staticSubFS, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		return nil, err
+	}
+	etags := staticETags(staticSubFS)
+	funcs := template.FuncMap{"asset": assetURLFunc(etags)}
+
+	tmpl, err := template.New("index.html").Funcs(funcs).ParseFS(web.FS, "templates/index.html")
 	if err != nil {
 		return nil, err
 	}
 
-	dashTmpl, err := template.ParseFS(web.FS, "templates/dashboard.html")
+	dashTmpl, err := template.New("dashboard.html").Funcs(funcs).ParseFS(web.FS, "templates/dashboard.html")
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse dashboard template: %w", err)
 	}
 
-	loginTmpl, err := template.ParseFS(web.FS, "templates/login.html")
+	loginTmpl, err := template.New("login.html").Funcs(funcs).ParseFS(web.FS, "templates/login.html")
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse login template: %w", err)
 	}
@@ -101,6 +110,8 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		pushService:   pushService,
 		store:         store,
 		adminPassword: adminPassword,
+		staticFS:      staticSubFS,
+		staticETags:   etags,
 		tmpl:          tmpl,
 		dashTmpl:      dashTmpl,
 		loginTmpl:     loginTmpl,
@@ -130,20 +141,14 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) routes() {
 	// Static assets from embedded FS
-	staticSubFS, err := fs.Sub(web.FS, "static")
-	if err == nil {
-		fsServer := http.FileServer(http.FS(staticSubFS))
-		etags := staticETags(staticSubFS)
-		s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Asset URLs aren't versioned, so make browsers revalidate on every use;
-			// unchanged files cost a 304 thanks to the content-hash ETag.
-			w.Header().Set("Cache-Control", "no-cache")
-			if tag, ok := etags[r.URL.Path]; ok {
-				w.Header().Set("ETag", tag)
-			}
-			fsServer.ServeHTTP(w, r)
-		})))
-	}
+	fsServer := http.FileServer(http.FS(s.staticFS))
+	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", staticCacheControl(r.URL.Path, r.URL.Query().Get("v"), s.staticETags))
+		if tag, ok := s.staticETags[r.URL.Path]; ok {
+			w.Header().Set("ETag", tag)
+		}
+		fsServer.ServeHTTP(w, r)
+	})))
 
 	// Service Worker & PWA Manifest from root
 	s.mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
@@ -208,6 +213,45 @@ func (s *Server) routes() {
 
 	// Health check
 	s.mux.HandleFunc("GET /health", s.handleHealth)
+}
+
+// immutableCache lets browsers and Cloudflare keep a file for a year without
+// asking again. Only safe for URLs that change whenever the file does.
+const immutableCache = "public, max-age=31536000, immutable"
+
+// staticCacheControl picks the caching policy for a static file.
+//
+//   - A URL carrying ?v=<hash> that matches the file's current content hash
+//     (as written by the asset template func) never changes, so it is cached
+//     for a year. A stale or unknown v falls back to revalidating.
+//   - Fonts are referenced from CSS and preload tags by fixed URL, and the
+//     files never change in practice: cache them for a year too. To change a
+//     font, give the file a new name.
+//   - Everything else revalidates on every use (cheap 304s via the ETag).
+func staticCacheControl(path, version string, etags map[string]string) string {
+	if version != "" {
+		if tag, ok := etags[path]; ok && version == strings.Trim(tag, `"`) {
+			return immutableCache
+		}
+		return "no-cache"
+	}
+	if strings.HasPrefix(path, "fonts/") {
+		return immutableCache
+	}
+	return "no-cache"
+}
+
+// assetURLFunc returns the "asset" template func: asset "style.css" gives
+// "/static/style.css?v=<content hash>", so a deploy that changes the file
+// changes its URL and returning visitors never get a stale copy.
+func assetURLFunc(etags map[string]string) func(string) string {
+	return func(name string) string {
+		u := "/static/" + name
+		if tag, ok := etags[name]; ok {
+			u += "?v=" + strings.Trim(tag, `"`)
+		}
+		return u
+	}
 }
 
 // staticETags hashes every embedded static file so responses can be revalidated.
@@ -468,10 +512,13 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	status, err := s.getStatus(r)
 	if err != nil {
 		log.Printf("error getting status: %v", err)
+		// Don't claim he's not at a pub when we simply can't tell: a visitor
+		// might skip the trip on the strength of it.
 		status = pub.Status{
 			AtPub:     false,
-			Headline:  "Cam's not at a pub. Weird.",
-			Subtext:   "His tracker signal is momentarily unreachable. Check back soon.",
+			Offline:   true,
+			Headline:  "Can't see Cam right now.",
+			Subtext:   "His tracker isn't answering, so he could be anywhere. Check back in a minute.",
 			CheckedAt: time.Now(),
 		}
 	}

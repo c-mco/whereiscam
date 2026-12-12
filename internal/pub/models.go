@@ -45,4 +45,7 @@ type Status struct {
 	Directions  *DirectionsLinks `json:"directions,omitempty"`
 	TrackedPubs []PubSummary     `json:"tracked_pubs,omitempty"`
 	CheckedAt   time.Time        `json:"checked_at"`
+	// Offline is set only on the rendered page when Home Assistant can't be
+	// reached, so the page can say "can't tell" instead of "not at a pub".
+	Offline bool `json:"-"`
 }

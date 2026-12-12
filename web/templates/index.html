@@ -7,6 +7,14 @@
   <meta name="description" content="{{if .AtPub}}Cam is having a pint at {{ .Pub.Name }}. Come pull up a stool and join him!{{else}}Check which pub Cam is at right now so you can join him for a drink.{{end}}">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 
+  <!-- Link previews when the page is shared in a chat -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="whereis.cam">
+  <meta property="og:url" content="https://whereis.cam/">
+  <meta property="og:title" content="{{if .AtPub}}Cam is at {{ .Pub.Name }}!{{else}}Where's Cam?{{end}}">
+  <meta property="og:description" content="{{if .AtPub}}Cam is having a pint at {{ .Pub.Name }}. Come pull up a stool and join him!{{else}}Check which pub Cam is at right now so you can join him for a drink.{{end}}">
+  <meta name="twitter:card" content="summary">
+
   <!-- PWA & Mobile Web App Meta -->
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#231309">
@@ -18,7 +26,7 @@
   <!-- Self-Hosted High-Priority Fonts (0 external network hops) -->
   <link rel="preload" href="/static/fonts/calistoga-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/josefinsans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="{{asset "style.css"}}">
 </head>
 <body>
   <!-- ── EMBEDDED RETRO SVG SPRITE SHEET (ZERO HTTP REQUESTS, ZERO POP-IN) ── -->
@@ -209,9 +217,9 @@
       <div class="saloon-crest">
         <div class="crest-ornament top-ornament" aria-hidden="true"></div>
         <div class="crest-title-group">
-          <span class="crest-star">&starf;</span>
+          <span class="crest-star" aria-hidden="true">&starf;</span>
           <span class="crest-title">whereis.cam</span>
-          <span class="crest-star">&starf;</span>
+          <span class="crest-star" aria-hidden="true">&starf;</span>
         </div>
         <div class="crest-ornament bottom-ornament" aria-hidden="true"></div>
       </div>
@@ -226,7 +234,7 @@
         </div>
 
         <div class="coaster-wrap">
-          <div class="coaster-frame at-pub" aria-label="Cam is at the pub">
+          <div class="coaster-frame at-pub" role="img" aria-label="Cam is at the pub">
             <svg class="retro-beer-icon" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
           </div>
         </div>
@@ -257,18 +265,18 @@
         <div class="status-badge-wrap">
           <div class="status-badge not-at-pub">
             <span class="pulse-dot"></span>
-            <span>Radar Scanning</span>
+            <span>{{if .Offline}}Radar Offline{{else}}Radar Scanning{{end}}</span>
           </div>
         </div>
 
         <div class="coaster-wrap">
-          <div class="coaster-frame not-at-pub" aria-label="Which pub is Cam at?">
+          <div class="coaster-frame not-at-pub" role="img" aria-label="Which pub is Cam at?">
             <svg class="retro-question-icon" aria-hidden="true"><use href="#icon-question"></use></svg>
           </div>
         </div>
 
         <h1 class="headline">{{.Headline}}</h1>
-        <p class="subtext" id="status-subtext">{{.Subtext}}</p>
+        <p class="subtext" id="status-subtext" aria-live="polite">{{.Subtext}}</p>
 
         <div class="hero-actions">
           <button type="button" id="sweep-btn" onclick="triggerManualSweep()" class="btn-hero btn-sweep">
@@ -281,10 +289,10 @@
       <!-- ── CAM'S REGULAR HAUNTS (CLICKABLE ADDRESSES) ── -->
       {{if .TrackedPubs}}
         <div class="haunts-section">
-          <div class="haunts-header">
-            <span class="deco-star">&loz;</span>
+          <div class="haunts-header" role="heading" aria-level="2">
+            <span class="deco-star" aria-hidden="true">&loz;</span>
             <span>Scanning {{len .TrackedPubs}} Local Pubs &bull; Cam's Haunts</span>
-            <span class="deco-star">&loz;</span>
+            <span class="deco-star" aria-hidden="true">&loz;</span>
           </div>
           <p class="haunts-tagline">Cam frequents these locals. Tap any address to open in maps:</p>
           <div class="pub-chips">
@@ -304,10 +312,10 @@
 
       <!-- ── PUB RADAR NOTIFICATIONS (PUSH & EMAIL) ── -->
       <div class="alert-signup-section">
-        <div class="alert-header">
-          <span class="alert-star">&starf;</span>
+        <div class="alert-header" role="heading" aria-level="2">
+          <span class="alert-star" aria-hidden="true">&starf;</span>
           <span>PUB RADAR NOTIFICATIONS</span>
-          <span class="alert-star">&starf;</span>
+          <span class="alert-star" aria-hidden="true">&starf;</span>
         </div>
         <p class="alert-subtext">Get alerted the moment Cam sits down for a pint:</p>
 
@@ -317,7 +325,7 @@
             <svg class="push-icon-svg" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bell"></use></svg>
             <span id="push-btn-text">ENABLE NOTIFICATIONS</span>
           </button>
-          <div id="push-status-note" class="push-status-note">Direct browser &amp; phone alerts</div>
+          <div id="push-status-note" class="push-status-note" aria-live="polite">Direct browser &amp; phone alerts</div>
         </div>
 
         <div class="alert-divider">
@@ -349,7 +357,7 @@
 
   <!-- Universal Address Chooser Modal (Lets user pick preferred maps app) -->
   <div id="address-modal" class="address-modal-overlay" style="display:none;" onclick="closeAddressModal(event)">
-    <div class="address-sheet" onclick="event.stopPropagation()">
+    <div class="address-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-pub-name" aria-describedby="sheet-pub-address" onclick="event.stopPropagation()">
       <div class="sheet-header">
         <div class="sheet-title" id="sheet-pub-name">The Grandview</div>
         <div class="sheet-address" id="sheet-pub-address">47 Pearson St, Brunswick West</div>
@@ -376,13 +384,19 @@
     </div>
   </div>
 
+  <!-- Shown when Cam's status changes while the visitor is busy with the page -->
+  <div id="status-change-notice" class="status-change-notice" role="status" hidden>
+    <span>Cam's status just changed.</span>
+    <button type="button" class="btn-status-refresh" onclick="location.reload()">Refresh</button>
+  </div>
+
   <!-- Clean Saloon Footer -->
   <footer class="saloon-footer">
     <div class="footer-telemetry" id="last-checked-label">
       Live beacon &bull; Last sweep: {{ .CheckedAt.Format "15:04:05 MST" }}
     </div>
     <div class="footer-quiet-links">
-      <a href="/api/status" target="_blank" class="footer-link">JSON API</a>
+      <a href="/api/status" target="_blank" rel="noopener" class="footer-link">JSON API</a>
       <span class="footer-dot">&bull;</span>
       <a href="https://github.com/c-mco" target="_blank" rel="noopener noreferrer" class="footer-link">@c-mco</a>
     </div>
@@ -396,6 +410,26 @@
     let swRegistration = null;
     let isPushSubscribed = false;
     let currentSheetAddress = "";
+    let sheetOpener = null;
+    const currentAtPub = {{if .AtPub}}true{{else}}false{{end}};
+    const pageOffline = {{if .Offline}}true{{else}}false{{end}};
+
+    // Melbourne wall-clock time with zone label, matching the server's
+    // "15:04:05 AEDT", whatever the visitor's own time zone or locale.
+    const sweepTimeFormat = new Intl.DateTimeFormat("en-AU", {
+      timeZone: "Australia/Melbourne",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+      hourCycle: "h23", timeZoneName: "short"
+    });
+    function formatSweepTime(iso) {
+      const parts = sweepTimeFormat.formatToParts(new Date(iso));
+      const get = (type) => (parts.find((p) => p.type === type) || {}).value || "";
+      return get("hour") + ":" + get("minute") + ":" + get("second") + " " + get("timeZoneName");
+    }
+    function showLastSweep(iso) {
+      const lbl = document.getElementById("last-checked-label");
+      if (lbl && iso) lbl.textContent = "Live beacon \u2022 Last sweep: " + formatSweepTime(iso);
+    }
 
     // ── Universal Address Chooser ──
     function openAddressChooser(name, address, lat, lon) {
@@ -422,17 +456,59 @@
       document.getElementById("sheet-citymapper").href = citymapperURL;
 
       const modal = document.getElementById("address-modal");
+      sheetOpener = document.activeElement;
       modal.style.display = "flex";
       modal.scrollTop = 0;
+      setBackgroundInert(true);
+      document.getElementById("sheet-apple-maps").focus();
       requestAnimationFrame(() => modal.classList.add("open"));
+    }
+
+    function isAddressModalOpen() {
+      return document.getElementById("address-modal").style.display !== "none";
     }
 
     function closeAddressModal(e) {
       if (e && e.target && e.target !== e.currentTarget && !e.target.classList.contains("btn-sheet-close")) return;
       const modal = document.getElementById("address-modal");
+      if (!isAddressModalOpen()) return;
       modal.classList.remove("open");
-      setTimeout(() => { modal.style.display = "none"; }, 200);
+      setBackgroundInert(false);
+      if (sheetOpener && typeof sheetOpener.focus === "function") sheetOpener.focus();
+      sheetOpener = null;
+      setTimeout(() => { if (!modal.classList.contains("open")) modal.style.display = "none"; }, 200);
     }
+
+    // Keep keyboard and screen reader users inside the sheet while it's open.
+    function setBackgroundInert(on) {
+      document.querySelectorAll("main, footer").forEach((el) => {
+        if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert");
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (!isAddressModalOpen()) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeAddressModal();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const focusable = Array.from(document.querySelectorAll(".address-sheet a[href], .address-sheet button"));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (!e.target.closest || !e.target.closest(".address-sheet")) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
 
     function copySheetAddress() {
       if (!currentSheetAddress) return;
@@ -687,35 +763,34 @@
       const btn = document.getElementById("sweep-btn");
       const label = document.getElementById("sweep-btn-label");
 
-      if (btn) btn.classList.add("is-scanning");
+      if (btn) {
+        btn.classList.add("is-scanning");
+        btn.setAttribute("aria-busy", "true");
+      }
       if (label) label.textContent = "Sweeping Taps...";
+
+      const sub = document.getElementById("status-subtext");
+      const setSubtext = (text) => {
+        if (!sub || !text) return;
+        sub.textContent = text;
+        sub.classList.add("pulse-update");
+        setTimeout(() => sub.classList.remove("pulse-update"), 600);
+      };
 
       try {
         const res = await fetch("/api/status?fresh=1");
-        if (res.ok) {
-          const data = await res.json();
-          const currentAtPub = {{if .AtPub}}true{{else}}false{{end}};
-
-          if (data.at_pub !== currentAtPub) {
-            location.reload();
-            return;
-          }
-
-          const sub = document.getElementById("status-subtext");
-          if (sub && data.subtext) {
-            sub.textContent = data.subtext;
-            sub.classList.add("pulse-update");
-            setTimeout(() => sub.classList.remove("pulse-update"), 600);
-          }
-
-          const lbl = document.getElementById("last-checked-label");
-          if (lbl && data.checked_at) {
-            const d = new Date(data.checked_at);
-            lbl.textContent = "Live beacon • Last sweep: " + d.toLocaleTimeString();
-          }
+        if (!res.ok) throw new Error("status " + res.status);
+        const data = await res.json();
+        if (data.at_pub !== currentAtPub || pageOffline) {
+          location.reload();
+          return;
         }
+        setSubtext(data.subtext);
+        showLastSweep(data.checked_at);
       } catch (e) {
+        setSubtext("Couldn't reach Cam's radar just now. Give it another go in a minute.");
       } finally {
+        if (btn) btn.removeAttribute("aria-busy");
         setTimeout(() => {
           if (btn) btn.classList.remove("is-scanning");
           if (label) label.textContent = "Sweep Taps";
@@ -724,24 +799,68 @@
       }
     }
 
-    // Background passive polling every 30 seconds
-    setInterval(async () => {
+    // ── Background polling ──
+    // Every 30 seconds while the tab is visible; paused in background tabs
+    // (no point waking a phone radio for a page nobody is looking at) and
+    // checked straight away when the visitor comes back.
+    const POLL_MS = 30000;
+    let pollTimer = null;
+    let lastPollAt = 0;
+
+    function visitorIsBusy() {
+      const email = document.getElementById("subscribe-email");
+      const typing = email && (document.activeElement === email || email.value.trim() !== "");
+      return isAddressModalOpen() || typing;
+    }
+
+    function statusChanged() {
+      if (visitorIsBusy()) {
+        document.getElementById("status-change-notice").hidden = false;
+      } else {
+        location.reload();
+      }
+    }
+
+    async function pollStatus() {
+      lastPollAt = Date.now();
       try {
         const res = await fetch("/api/status");
         if (!res.ok) return;
         const data = await res.json();
-        const currentAtPub = {{if .AtPub}}true{{else}}false{{end}};
-        if (data.at_pub !== currentAtPub) {
-          location.reload();
+        if (data.at_pub !== currentAtPub || pageOffline) {
+          statusChanged();
         } else {
-          const lbl = document.getElementById("last-checked-label");
-          if (lbl && data.checked_at) {
-            const d = new Date(data.checked_at);
-            lbl.textContent = "Live beacon • Last sweep: " + d.toLocaleTimeString();
-          }
+          showLastSweep(data.checked_at);
         }
       } catch (e) {}
-    }, 30000);
+    }
+
+    function startPolling() {
+      if (pollTimer) return;
+      pollTimer = setInterval(pollStatus, POLL_MS);
+    }
+
+    function stopPolling() {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        if (Date.now() - lastPollAt > POLL_MS) pollStatus();
+        startPolling();
+      }
+    });
+
+    // A page restored from the back/forward cache may be hours old.
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) pollStatus();
+    });
+
+    lastPollAt = Date.now();
+    if (!document.hidden) startPolling();
   </script>
 </body>
 </html>

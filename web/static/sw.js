@@ -1,14 +1,10 @@
 // whereis.cam Service Worker for PWA and Web Push
 // Bump CACHE_NAME whenever caching behaviour changes so old caches are purged.
-const CACHE_NAME = 'whereiscam-v2';
+const CACHE_NAME = 'whereiscam-v3';
+// Only what the pages actually load. The icons are inlined in the HTML.
 const ASSETS_TO_CACHE = [
-  '/static/style.css',
   '/static/fonts/calistoga-latin.woff2',
   '/static/fonts/josefinsans-latin.woff2',
-  '/static/beer-mug.svg',
-  '/static/question.svg',
-  '/static/radar-sweep.svg',
-  '/static/arrow-up-right.svg',
   '/static/favicon.svg'
 ];
 
@@ -29,15 +25,44 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Versioned URLs (?v=<content hash>) and fonts never change in place, so
+// serve them from the cache without a network round trip.
+function isImmutable(url) {
+  return url.searchParams.has('v') || url.pathname.startsWith('/static/fonts/');
+}
+
 self.addEventListener('fetch', (event) => {
-  if (event.request.url.includes('/api/') || event.request.mode === 'navigate') {
-    return;
-  }
   if (event.request.method !== 'GET') {
     return;
   }
-  // Network-first so deployed CSS/asset changes reach returning visitors;
-  // the cache is only an offline fallback.
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || event.request.mode === 'navigate') {
+    return;
+  }
+
+  if (isImmutable(url)) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(async (cache) => {
+            // Drop older versions of the same file so the cache doesn't grow
+            // with every deploy.
+            for (const key of await cache.keys()) {
+              const old = new URL(key.url);
+              if (old.pathname === url.pathname && old.search !== url.search) await cache.delete(key);
+            }
+            await cache.put(event.request, copy);
+          });
+        }
+        return response;
+      }))
+    );
+    return;
+  }
+
+  // Everything else: network-first so deployed changes reach returning
+  // visitors; the cache is only an offline fallback.
   // cache: 'no-cache' revalidates with the server (cheap 304s via ETag) rather
   // than trusting the long max-age older server versions handed out.
   event.respondWith(
