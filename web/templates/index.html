@@ -106,9 +106,24 @@
 
   <main class="saloon-container" id="status-card">
     <section class="panel hero on-dark" aria-labelledby="hero-title">
-      <!-- 70s supergraphic: four stripes come out of the coaster and loop round -->
+      <!-- 70s supergraphic: four stripes come out of the coaster, run round the
+           board, then curl up into a loop and drop out of the panel, crossing
+           over themselves. One loop is drawn for phones, one for desktop. -->
       <div class="track track-1" aria-hidden="true"><div class="track track-2"><div class="track track-3"><div class="track track-4"></div></div></div></div>
-      <div class="track-end" aria-hidden="true"></div>
+      <svg class="track-loop track-loop-phone" width="124" height="144" viewBox="0 0 124 144" fill="none" aria-hidden="true">
+        <path d="M100 60V144" stroke="#231309" stroke-width="42"/>
+        <path d="M64 109.5A49.5 49.5 0 0 1 14.5 60A49.5 49.5 0 0 1 64 10.5A49.5 49.5 0 0 1 113.5 60V144" stroke="#e5a823" stroke-width="9"/>
+        <path d="M64 100.5A40.5 40.5 0 0 1 23.5 60A40.5 40.5 0 0 1 64 19.5A40.5 40.5 0 0 1 104.5 60V144" stroke="#e86c32" stroke-width="9"/>
+        <path d="M64 91.5A31.5 31.5 0 0 1 32.5 60A31.5 31.5 0 0 1 64 28.5A31.5 31.5 0 0 1 95.5 60V144" stroke="#ba3f0c" stroke-width="9"/>
+        <path d="M64 82.5A22.5 22.5 0 0 1 41.5 60A22.5 22.5 0 0 1 64 37.5A22.5 22.5 0 0 1 86.5 60V144" stroke="#8a9a32" stroke-width="9"/>
+      </svg>
+      <svg class="track-loop track-loop-desktop" width="202" height="218" viewBox="0 0 202 218" fill="none" aria-hidden="true">
+        <path d="M166 94V218" stroke="#231309" stroke-width="66"/>
+        <path d="M108 174.5A80.5 80.5 0 0 1 27.5 94A80.5 80.5 0 0 1 108 13.5A80.5 80.5 0 0 1 188.5 94V218" stroke="#e5a823" stroke-width="15"/>
+        <path d="M108 159.5A65.5 65.5 0 0 1 42.5 94A65.5 65.5 0 0 1 108 28.5A65.5 65.5 0 0 1 173.5 94V218" stroke="#e86c32" stroke-width="15"/>
+        <path d="M108 144.5A50.5 50.5 0 0 1 57.5 94A50.5 50.5 0 0 1 108 43.5A50.5 50.5 0 0 1 158.5 94V218" stroke="#ba3f0c" stroke-width="15"/>
+        <path d="M108 129.5A35.5 35.5 0 0 1 72.5 94A35.5 35.5 0 0 1 108 58.5A35.5 35.5 0 0 1 143.5 94V218" stroke="#8a9a32" stroke-width="15"/>
+      </svg>
 
       {{if .AtPub}}
         <div class="coaster-frame at-pub" role="img" aria-label="Cam is at the pub">

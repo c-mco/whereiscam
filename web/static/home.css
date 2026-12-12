@@ -295,7 +295,7 @@ a:hover {
   position: relative;
   background: var(--brown);
   color: var(--cream-2);
-  padding: 120px 58px 100px 22px;
+  padding: 120px 58px 164px 22px;
 }
 
 /* Four nested stripes, each its own rounded "C" with the left side open */
@@ -337,16 +337,19 @@ a:hover {
   border-radius: 0 calc(var(--track-r) - 3 * var(--track-b)) calc(var(--track-r) - 3 * var(--track-b)) 0;
 }
 
-/* The ringed dot where the stripes finish, bottom left */
-.track-end {
+/* At the bottom left the band curls up into a loop and drops out of the
+   panel. It's an SVG pinned to the panel's corner, sized to match the
+   track; the phone and desktop versions match each set of track sizes. */
+.track-loop {
   position: absolute;
-  left: 38px;
-  bottom: 21px;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--cream) 0 7px, var(--gold) 7px 12px, var(--orange) 12px 17px, var(--burnt) 17px 21px, var(--avocado) 21px 26px);
+  left: 0;
+  bottom: 0;
+  display: block;
   pointer-events: none;
+}
+
+.track-loop-desktop {
+  display: none;
 }
 
 /* The coaster the stripes come out of, top left */
@@ -1101,6 +1104,14 @@ a:hover {
     --track-left: 108px;
   }
 
+  .track-loop-phone {
+    display: none;
+  }
+
+  .track-loop-desktop {
+    display: block;
+  }
+
   .site-header-inner {
     padding: 20px 32px 16px;
   }
@@ -1123,7 +1134,7 @@ a:hover {
   .hero {
     flex: 1 1 560px;
     min-width: 0;
-    padding: 154px 120px 132px 48px;
+    padding: 154px 120px 240px 48px;
   }
 
   .side-column {
@@ -1146,14 +1157,6 @@ a:hover {
 
   .coaster-question {
     font-size: 58px;
-  }
-
-  .track-end {
-    left: 73px;
-    bottom: 31px;
-    width: 70px;
-    height: 70px;
-    background: radial-gradient(circle, var(--cream) 0 10px, var(--gold) 10px 16px, var(--orange) 16px 23px, var(--burnt) 23px 29px, var(--avocado) 29px 35px);
   }
 
   .status-intro {
