@@ -250,7 +250,7 @@ func TestIndexHTMLRenderWhenNotAtPub(t *testing.T) {
 		"intel-modal",
 		"Radar Scanning",
 		"coaster-frame",
-		"Scanning 1 Local Pubs",
+		"1 pub on the radar",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("expected HTML to contain %q", expected)

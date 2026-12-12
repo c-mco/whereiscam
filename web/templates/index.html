@@ -26,338 +26,163 @@
   <!-- Self-Hosted High-Priority Fonts (0 external network hops) -->
   <link rel="preload" href="/static/fonts/calistoga-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/josefinsans-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="{{asset "style.css"}}">
+  <link rel="stylesheet" href="{{asset "home.css"}}">
 </head>
 <body>
-  <!-- ── EMBEDDED RETRO SVG SPRITE SHEET (ZERO HTTP REQUESTS, ZERO POP-IN) ── -->
+  <!-- Inline icon sprite: no extra requests, no pop-in -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display: none; position: absolute; width: 0; height: 0; overflow: hidden;" aria-hidden="true">
-  <defs>
-<radialGradient id="qCoasterGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FFFDF7" stop-opacity="0.9"/>
-      <stop offset="70%" stop-color="#FEE8A2" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#E5A823" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="qFace" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFDF5"/>
-      <stop offset="35%" stop-color="#FDE8A5"/>
-      <stop offset="85%" stop-color="#F5BA38"/>
-      <stop offset="100%" stop-color="#E09818"/>
-    </linearGradient>
-    <linearGradient id="qExtrusion" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#D4541B"/>
-      <stop offset="60%" stop-color="#9C3408"/>
-      <stop offset="100%" stop-color="#25140A"/>
-    </linearGradient>
-    <filter id="qShadowFilter" x="-20%" y="-20%" width="150%" height="150%">
-      <feDropShadow dx="1" dy="3" stdDeviation="2.5" flood-color="#25140A" flood-opacity="0.45"/>
-    </filter>
-  </defs>
   <symbol id="icon-beer-mug" viewBox="0 0 48 48">
-    <!-- 3D Extrusion Shadow -->
-  <g transform="translate(2, 2.5)" opacity="0.6">
-    <rect x="10" y="16" width="22" height="25" rx="5" fill="#25140A"/>
-    <path d="M32 20 H38 C42 20 44 23 44 28 C44 33 42 36 38 36 H32" stroke="#25140A" stroke-width="5" stroke-linecap="round"/>
-  </g>
-  <!-- Handle -->
-  <path d="M30 20 H37 C40.5 20 42.5 22.5 42.5 27 C42.5 31.5 40.5 34 37 34 H30" stroke="#3C2214" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-  <path d="M30 20 H37 C40.5 20 42.5 22.5 42.5 27 C42.5 31.5 40.5 34 37 34 H30" stroke="#FDE8A5" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-  <!-- Mug Glass Body -->
-  <rect x="9" y="15" width="23" height="26" rx="5" fill="#E5A823" stroke="#25140A" stroke-width="3"/>
-  <!-- Glass Panels / Dimples -->
-  <rect x="13" y="18" width="4" height="19" rx="2" fill="#F7C754" opacity="0.8"/>
-  <rect x="19" y="18" width="3.5" height="19" rx="1.75" fill="#FEE8A2" opacity="0.9"/>
-  <rect x="25" y="18" width="4" height="19" rx="2" fill="#D4541B" opacity="0.5"/>
-  <!-- Frothy Foam Head -->
-  <path d="M7 16 C6 13 8 9 12 9 C14 7 18 6 21 8 C24 6 28 7 30 9 C34 9 36 13 34 16 Z" fill="#FFFDF5" stroke="#25140A" stroke-width="3" stroke-linejoin="round"/>
-  <!-- Foam Texture Crests -->
-  <path d="M11 11 C13 11 15 13 17 11 C19 9 22 10 24 12 C26 10 29 11 31 13" stroke="#FDE8A5" stroke-width="1.8" stroke-linecap="round" fill="none"/>
-  <!-- Foam Drip -->
-  <path d="M12 16 C12 19 14 19 14 16" fill="#FFFDF5" stroke="#25140A" stroke-width="2.2" stroke-linecap="round"/>
-  <!-- Bubbles -->
-  <circle cx="16" cy="30" r="1.2" fill="#FFFDF5" opacity="0.75"/>
-  <circle cx="21" cy="33" r="1.5" fill="#FFFDF5" opacity="0.85"/>
-  <circle cx="24" cy="26" r="1" fill="#FFFDF5" opacity="0.75"/>
+    <path d="M13 15 L35 15 L32 42 L16 42 Z" fill="#e5a823" stroke="#231309" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M18.5 20 L20 37" stroke="#faf4eb" stroke-width="2.5" stroke-linecap="round" opacity="0.8"/>
+    <path d="M11 16 C10 11 15 9 18 10 C20 6.5 27 6.5 29 10 C33 9 38 11 37 16 Z" fill="#faf4eb" stroke="#231309" stroke-width="3" stroke-linejoin="round"/>
   </symbol>
-  <symbol id="icon-question" viewBox="0 0 100 100">
-    <!-- Ambient Golden Malt Glow -->
-  <circle cx="50" cy="50" r="44" fill="url(#qCoasterGlow)"/>
-
-  <!-- Retro Concentric Saloon Dashes / Radar Pips -->
-  <circle cx="50" cy="50" r="42" fill="none" stroke="#D4541B" stroke-width="1.5" stroke-dasharray="3 4" opacity="0.6"/>
-  <circle cx="50" cy="50" r="46" fill="none" stroke="#543420" stroke-width="1" opacity="0.35"/>
-
-  <!-- Retro 70s Starburst Sparkle 1 (Top Left) -->
-  <path d="M 17 28 C 22 28 23 23 23 18 C 23 23 24 28 29 28 C 24 28 23 33 23 38 C 23 33 22 28 17 28 Z" fill="#D4541B"/>
-  <circle cx="23" cy="28" r="1.5" fill="#FFFDF5"/>
-
-  <!-- Retro 70s Starburst Sparkle 2 (Bottom Right) -->
-  <path d="M 73 70 C 77 70 78 66 78 62 C 78 66 79 70 83 70 C 79 70 78 74 78 78 C 78 74 77 70 73 70 Z" fill="#E5A823"/>
-  <circle cx="78" cy="70" r="1.2" fill="#FFFDF5"/>
-
-  <!-- Retro 70s Mini Sparkle (Upper Right) -->
-  <circle cx="77" cy="23" r="2" fill="#D4541B" opacity="0.75"/>
-
-  <g filter="url(#qShadowFilter)">
-    <!-- 3D Extrusion Shadow (Block 70s offset down & right) -->
-    <g fill="url(#qExtrusion)" transform="translate(4, 5.5)">
-      <!-- Hook Extrusion -->
-      <path d="M 33 34 C 33 21 43 14 54 14 C 68 14 77 23 77 35 C 77 46 69 52 62 57 C 57 61 55 64 55 69 C 55 71.5 52.5 73 50 73 C 47.5 73 45 71.5 45 69 C 45 61 49 56 55 51 C 60 47 64 43 64 36 C 64 28 58 23 52 23 C 44 23 40 28 39.5 34 C 39 37.5 33 37.5 33 34 Z"/>
-      <!-- Dot Extrusion -->
-      <circle cx="50" cy="83" r="7.5"/>
-    </g>
-
-    <!-- Deep Timber Outline & Warm Face -->
-    <g stroke="#25140A" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
-      <!-- Hook Body -->
-      <path d="M 33 34 C 33 21 43 14 54 14 C 68 14 77 23 77 35 C 77 46 69 52 62 57 C 57 61 55 64 55 69 C 55 71.5 52.5 73 50 73 C 47.5 73 45 71.5 45 69 C 45 61 49 56 55 51 C 60 47 64 43 64 36 C 64 28 58 23 52 23 C 44 23 40 28 39.5 34 C 39 37.5 33 37.5 33 34 Z"
-            fill="url(#qFace)"/>
-      <!-- Dot Body -->
-      <circle cx="50" cy="83" r="7.5" fill="url(#qFace)"/>
-    </g>
-
-    <!-- Inner 70s Gloss / Cream Specular Sheen -->
-    <path d="M 44 20 C 48 18 54 18 61 21 C 67 24 71 28 71 34"
-          stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.85"/>
-    <ellipse cx="48" cy="81" rx="2.5" ry="1.8" fill="#FFFFFF" opacity="0.85"/>
-  </g>
+  <symbol id="icon-clock" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
   </symbol>
-  <symbol id="icon-clock-timer" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="9.5" fill="#FFFDF5" stroke="#25140A" stroke-width="2.2"/>
-  <circle cx="12" cy="12" r="7.5" fill="none" stroke="#D4541B" stroke-width="0.8" opacity="0.5"/>
-  <!-- Hour Pips -->
-  <circle cx="12" cy="5" r="0.9" fill="#25140A"/>
-  <circle cx="19" cy="12" r="0.9" fill="#25140A"/>
-  <circle cx="12" cy="19" r="0.9" fill="#25140A"/>
-  <circle cx="5" cy="12" r="0.9" fill="#25140A"/>
-  <!-- Clock Hands (Quarter Past Ten - Pub Time!) -->
-  <path d="M12 12 L9.5 8" stroke="#25140A" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M12 12 L15.5 12" stroke="#D4541B" stroke-width="1.8" stroke-linecap="round"/>
-  <circle cx="12" cy="12" r="1.5" fill="#E5A823"/>
+  <symbol id="icon-pin" viewBox="0 0 24 24">
+    <path d="M12 21s7-6.5 7-11.5a7 7 0 0 0-14 0C5 14.5 12 21 12 21z" fill="#ba3f0c" stroke="#231309" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="12" cy="9.5" r="2.8" fill="#faf4eb"/>
   </symbol>
-  <symbol id="icon-radar-sweep" viewBox="0 0 24 24">
-    <!-- Outer Ring -->
-  <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2" opacity="0.6"/>
-  <!-- Refresh Arrows -->
-  <path d="M20 12 A8 8 0 0 0 6.5 6.5 L4.5 4.5 M4.5 9 V4.5 H9" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M4 12 A8 8 0 0 0 17.5 17.5 L19.5 19.5 M19.5 15 V19.5 H15" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Center Pip -->
-  <circle cx="12" cy="12" r="2" fill="currentColor"/>
-  </symbol>
-  <symbol id="icon-pin-directions" viewBox="0 0 24 24">
-    <path d="M12 21 C12 21 19 14.5 19 9.5 C19 5.5 16 2.5 12 2.5 C8 2.5 5 5.5 5 9.5 C5 14.5 12 21 12 21 Z" fill="#D4541B" stroke="#25140A" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="12" cy="9.5" r="3.2" fill="#FFFDF5" stroke="#25140A" stroke-width="1.5"/>
-  <circle cx="12" cy="9.5" r="1.5" fill="#E5A823"/>
-  </symbol>
-  <symbol id="icon-arrow-up-right" viewBox="0 0 16 16">
-    <path d="M4.5 11.5L11.5 4.5M11.5 4.5H6.5M11.5 4.5V9.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  </symbol>
-  <symbol id="icon-map-apple" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="9" fill="#FFFDF5" stroke="#25140A" stroke-width="1.8"/>
-  <polygon points="12,5 15,12 12,19 9,12" fill="#D4541B" stroke="#25140A" stroke-width="1"/>
-  <polygon points="12,5 15,12 12,12 9,12" fill="#E5A823"/>
-  <circle cx="12" cy="12" r="1.5" fill="#FFFDF5" stroke="#25140A" stroke-width="1"/>
-  </symbol>
-  <symbol id="icon-map-google" viewBox="0 0 24 24">
-    <!-- Winding Route Line -->
-  <path d="M5 19 C5 14 11 15 11 10 C11 7 8 7 8 5" stroke="#E5A823" stroke-width="2" stroke-linecap="round" fill="none"/>
-  <!-- Destination Pin -->
-  <path d="M16 17 C16 17 20 13 20 9.5 C20 7 18 5 15.5 5 C13 5 11 7 11 9.5 C11 13 16 17 16 17 Z" fill="#D4541B" stroke="#25140A" stroke-width="1.8"/>
-  <circle cx="15.5" cy="9.5" r="1.5" fill="#FFFDF5"/>
-  <circle cx="5" cy="19" r="1.8" fill="#1E5A3E" stroke="#25140A" stroke-width="1.2"/>
-  </symbol>
-  <symbol id="icon-map-citymapper" viewBox="0 0 24 24">
-    <!-- Tram Body -->
-  <rect x="5" y="4" width="14" height="15" rx="3" fill="#1E5A3E" stroke="#25140A" stroke-width="1.8"/>
-  <!-- Tram Windshield -->
-  <rect x="7" y="6" width="10" height="5" rx="1.5" fill="#FFFDF5" stroke="#25140A" stroke-width="1.2"/>
-  <!-- Gold Waistline -->
-  <line x1="5" y1="13" x2="19" y2="13" stroke="#E5A823" stroke-width="2"/>
-  <!-- Headlights -->
-  <circle cx="8" cy="15.5" r="1.2" fill="#FFFDF5"/>
-  <circle cx="16" cy="15.5" r="1.2" fill="#FFFDF5"/>
-  <!-- Tracks / Wheels -->
-  <line x1="8" y1="19" x2="8" y2="21" stroke="#25140A" stroke-width="1.8" stroke-linecap="round"/>
-  <line x1="16" y1="19" x2="16" y2="21" stroke="#25140A" stroke-width="1.8" stroke-linecap="round"/>
-  <!-- Trolley Pole -->
-  <line x1="12" y1="4" x2="12" y2="2" stroke="#25140A" stroke-width="1.8"/>
-  <line x1="9" y1="2" x2="15" y2="2" stroke="#25140A" stroke-width="1.8" stroke-linecap="round"/>
+  <symbol id="icon-chevron" viewBox="0 0 24 24">
+    <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
   <symbol id="icon-bell" viewBox="0 0 24 24">
-    <path d="M12 3 C10.8 3 10 3.8 10 5 C7 6.5 5 9.5 5 14 L4 17 H20 L19 14 C19 9.5 17 6.5 14 5 C14 3.8 13.2 3 12 3 Z" fill="#E5A823" stroke="#25140A" stroke-width="1.8" stroke-linejoin="round"/>
-    <rect x="3.5" y="16.5" width="17" height="2" rx="1" fill="#BA3F0C" stroke="#25140A" stroke-width="1.2"/>
-    <circle cx="12" cy="19.5" r="2" fill="#25140A"/>
-    <path d="M8 9 C8.5 7.5 10 6.5 11.5 6" stroke="#FFFDF5" stroke-width="1.4" stroke-linecap="round" fill="none"/>
+    <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></g>
+  </symbol>
+  <symbol id="icon-radar-sweep" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 0-13.5-5.5L4.5 4.5M4.5 9V4.5H9"/><path d="M4 12a8 8 0 0 0 13.5 5.5l2 2M19.5 15v4.5H15"/></g>
+  </symbol>
+  <symbol id="icon-arrow-up-right" viewBox="0 0 16 16">
+    <path d="M4.5 11.5L11.5 4.5M11.5 4.5H6.5M11.5 4.5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-map-apple" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" fill="#FFFDF5" stroke="#231309" stroke-width="1.8"/>
+    <polygon points="12,5 15,12 12,19 9,12" fill="#BA3F0C" stroke="#231309" stroke-width="1"/>
+    <polygon points="12,5 15,12 12,12 9,12" fill="#E5A823"/>
+    <circle cx="12" cy="12" r="1.5" fill="#FFFDF5" stroke="#231309" stroke-width="1"/>
+  </symbol>
+  <symbol id="icon-map-google" viewBox="0 0 24 24">
+    <path d="M5 19 C5 14 11 15 11 10 C11 7 8 7 8 5" stroke="#E5A823" stroke-width="2" stroke-linecap="round" fill="none"/>
+    <path d="M16 17 C16 17 20 13 20 9.5 C20 7 18 5 15.5 5 C13 5 11 7 11 9.5 C11 13 16 17 16 17 Z" fill="#BA3F0C" stroke="#231309" stroke-width="1.8"/>
+    <circle cx="15.5" cy="9.5" r="1.5" fill="#FFFDF5"/>
+    <circle cx="5" cy="19" r="1.8" fill="#8A9A32" stroke="#231309" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="icon-map-citymapper" viewBox="0 0 24 24">
+    <rect x="5" y="4" width="14" height="15" rx="3" fill="#8A9A32" stroke="#231309" stroke-width="1.8"/>
+    <rect x="7" y="6" width="10" height="5" rx="1.5" fill="#FFFDF5" stroke="#231309" stroke-width="1.2"/>
+    <line x1="5" y1="13" x2="19" y2="13" stroke="#E5A823" stroke-width="2"/>
+    <circle cx="8" cy="15.5" r="1.2" fill="#FFFDF5"/>
+    <circle cx="16" cy="15.5" r="1.2" fill="#FFFDF5"/>
+    <line x1="8" y1="19" x2="8" y2="21" stroke="#231309" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="16" y1="19" x2="16" y2="21" stroke="#231309" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="12" y1="4" x2="12" y2="2" stroke="#231309" stroke-width="1.8"/>
+    <line x1="9" y1="2" x2="15" y2="2" stroke="#231309" stroke-width="1.8" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-copy" viewBox="0 0 24 24">
-    <rect x="7" y="3" width="13" height="15" rx="2" fill="#E5A823" stroke="#25140A" stroke-width="1.8"/>
-    <rect x="4" y="6" width="13" height="15" rx="2" fill="#FFFDF5" stroke="#25140A" stroke-width="1.8"/>
-    <line x1="7" y1="10.5" x2="13" y2="10.5" stroke="#25140A" stroke-width="1.5" stroke-linecap="round"/>
-    <line x1="7" y1="14" x2="13" y2="14" stroke="#25140A" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="7" y="3" width="13" height="15" rx="2" fill="#E5A823" stroke="#231309" stroke-width="1.8"/>
+    <rect x="4" y="6" width="13" height="15" rx="2" fill="#FFFDF5" stroke="#231309" stroke-width="1.8"/>
+    <line x1="7" y1="10.5" x2="13" y2="10.5" stroke="#231309" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="7" y1="14" x2="13" y2="14" stroke="#231309" stroke-width="1.5" stroke-linecap="round"/>
     <line x1="7" y1="17.5" x2="11" y2="17.5" stroke="#BA3F0C" stroke-width="1.5" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-check" viewBox="0 0 16 16">
-    <circle cx="8" cy="8" r="7" fill="#1E5A3E"/>
+    <circle cx="8" cy="8" r="7" fill="#454D1C"/>
     <path d="M4.5 8.2 L6.8 10.5 L11.5 5.5" stroke="#FFFDF5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
   </symbol>
-</svg>
+  </svg>
 
-  <!-- Tactile Pub Grain Overlay -->
+  <!-- Faint print grain over the whole page -->
   <div class="grain-overlay" aria-hidden="true"></div>
 
-  <!-- Main Saloon Plaque Container -->
-  <main class="saloon-container">
-    <div class="card" id="status-card">
-      <!-- Brass Corner Rivets / Saloon Plaque Screws -->
-      <div class="screw-rivet screw-tl" aria-hidden="true"></div>
-      <div class="screw-rivet screw-tr" aria-hidden="true"></div>
-      <div class="screw-rivet screw-bl" aria-hidden="true"></div>
-      <div class="screw-rivet screw-br" aria-hidden="true"></div>
-
-      <!-- Integrated Brass Crest Header -->
-      <div class="saloon-crest">
-        <div class="crest-ornament top-ornament" aria-hidden="true"></div>
-        <div class="crest-title-group">
-          <span class="crest-star" aria-hidden="true">&starf;</span>
-          <span class="crest-title">whereis.cam</span>
-          <span class="crest-star" aria-hidden="true">&starf;</span>
-        </div>
-        <div class="crest-ornament bottom-ornament" aria-hidden="true"></div>
+  <header class="site-header on-dark">
+    <div class="site-header-inner">
+      <a href="/" class="wordmark">whereis.cam</a>
+      <div class="live-pill{{if .Offline}} is-offline{{end}}">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span>{{if .Offline}}Offline{{else}}Live{{end}}<span class="live-place"> &bull; Brunswick, VIC</span></span>
       </div>
+    </div>
+  </header>
+
+  <main class="saloon-container" id="status-card">
+    <section class="panel hero on-dark" aria-labelledby="hero-title">
+      <!-- 70s supergraphic: four stripes come out of the coaster and loop round -->
+      <div class="track track-1" aria-hidden="true"><div class="track track-2"><div class="track track-3"><div class="track track-4"></div></div></div></div>
+      <div class="track-end" aria-hidden="true"></div>
 
       {{if .AtPub}}
-        <!-- ── WHEN CAM IS AT THE PUB (ABOVE THE FOLD) ── -->
-        <div class="status-badge-wrap">
-          <div class="status-badge at-pub">
-            <span class="pulse-dot"></span>
-            <span>Cam is at the pub!</span>
-          </div>
+        <div class="coaster-frame at-pub" role="img" aria-label="Cam is at the pub">
+          <svg class="coaster-mug" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
         </div>
 
-        <div class="coaster-wrap">
-          <div class="coaster-frame at-pub" role="img" aria-label="Cam is at the pub">
-            <svg class="retro-beer-icon" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
-          </div>
-        </div>
-
-        <div class="status-intro">Cam is having a pint at</div>
-        <h1 class="pub-hero-name">{{.Pub.Name}}</h1>
-
-        <div class="meta-line">
-          <svg class="meta-icon" aria-hidden="true"><use href="#icon-clock-timer"></use></svg>
-          <span>Poured first pot {{if .Pub.ArrivedAt}}at {{ .Pub.ArrivedAt }}{{if and .Pub.Duration (ne .Pub.Duration "just arrived")}} ({{ .Pub.Duration }} ago){{end}}{{else}}{{.Pub.Duration}} ago{{end}}</span>
-        </div>
-        <p class="pub-subtext">Pints are flowing. Pull up a stool and say g'day!</p>
-
-        <div class="hero-actions">
-          <button type="button" class="btn-hero btn-hero-address" onclick="openAddressChooser({{.Pub.Name}}, {{.Pub.Address}}, {{.Pub.Latitude}}, {{.Pub.Longitude}})" aria-label="Open directions to {{ .Pub.Name }} at {{ .Pub.Address }}">
-            <svg class="btn-icon" aria-hidden="true"><use href="#icon-pin-directions"></use></svg>
-            <div class="hero-address-block">
-              <span class="hero-address-label">{{.Pub.Address}}</span>
-              <span class="hero-address-hint">Choose your preferred maps app &rarr;</span>
+        <div class="hero-body">
+          <div class="hero-top">
+            <div class="status-badge at-pub">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span>Cam is at the pub!</span>
             </div>
-          </button>
-          <!-- Compatibility anchor for visual suite -->
-          <div class="map-pills-row" style="display:none;" aria-hidden="true"></div>
-        </div>
+            <div class="status-intro">Cam is having a pint at</div>
+          </div>
+          <h1 class="pub-hero-name" id="hero-title" style="--chars: {{longestWord .Pub.Name}}">{{.Pub.Name}}</h1>
 
+          <div class="meta-line">
+            <svg width="18" height="18" aria-hidden="true"><use href="#icon-clock"></use></svg>
+            <span>{{if .Pub.ArrivedAt}}First pot at {{ .Pub.ArrivedAt }}{{if and .Pub.Duration (ne .Pub.Duration "just arrived") (ne .Pub.Duration "visiting now")}} &bull; {{ .Pub.Duration }} ago{{end}}{{else if eq .Pub.Duration "visiting now"}}Visiting now{{else if eq .Pub.Duration "just arrived"}}Just arrived{{else}}First pot {{.Pub.Duration}} ago{{end}}</span>
+          </div>
+          <p class="pub-subtext">Pints are flowing. Pull up a stool and say g'day!</p>
+
+          <div class="hero-actions">
+            <button type="button" class="btn btn-hero btn-hero-address" onclick="openAddressChooser({{.Pub.Name}}, {{.Pub.Address}}, {{.Pub.Latitude}}, {{.Pub.Longitude}})" aria-label="Get directions to {{ .Pub.Name }}, {{ .Pub.Address }}">
+              <svg width="30" height="30" aria-hidden="true"><use href="#icon-pin"></use></svg>
+              <span class="directions-text">
+                <span class="directions-label">Get directions</span>
+                <span class="directions-address">{{.Pub.Address}}</span>
+              </span>
+              <svg class="chevron" width="22" height="22" aria-hidden="true"><use href="#icon-chevron"></use></svg>
+            </button>
+          </div>
+        </div>
       {{else}}
-        <!-- ── WHEN CAM IS NOT AT A PUB (ABOVE THE FOLD) ── -->
-        <div class="status-badge-wrap">
-          <div class="status-badge not-at-pub">
-            <span class="pulse-dot"></span>
-            <span>{{if .Offline}}Radar Offline{{else}}Radar Scanning{{end}}</span>
-          </div>
+        <div class="coaster-frame not-at-pub" role="img" aria-label="Which pub is Cam at?">
+          <span class="coaster-question" aria-hidden="true">?</span>
         </div>
 
-        <div class="coaster-wrap">
-          <div class="coaster-frame not-at-pub" role="img" aria-label="Which pub is Cam at?">
-            <svg class="retro-question-icon" aria-hidden="true"><use href="#icon-question"></use></svg>
+        <div class="hero-body">
+          <div class="hero-top">
+            <div class="status-badge not-at-pub{{if .Offline}} is-offline{{end}}">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span>{{if .Offline}}Radar Offline{{else}}Radar Scanning{{end}}</span>
+            </div>
           </div>
-        </div>
+          <h1 class="headline" id="hero-title">{{.Headline}}</h1>
+          <p class="subtext" id="status-subtext" aria-live="polite">{{.Subtext}}</p>
 
-        <h1 class="headline">{{.Headline}}</h1>
-        <p class="subtext" id="status-subtext" aria-live="polite">{{.Subtext}}</p>
-
-        <div class="hero-actions">
-          <button type="button" id="sweep-btn" onclick="triggerManualSweep()" class="btn-hero btn-sweep">
-            <svg class="btn-icon btn-icon-spin" id="sweep-icon" aria-hidden="true"><use href="#icon-radar-sweep"></use></svg>
-            <span id="sweep-btn-label">Sweep Taps</span>
-          </button>
-        </div>
-      {{end}}
-
-      <!-- ── CAM'S REGULAR HAUNTS (CLICKABLE ADDRESSES) ── -->
-      {{if .TrackedPubs}}
-        <div class="haunts-section">
-          <div class="haunts-header" role="heading" aria-level="2">
-            <span class="deco-star" aria-hidden="true">&loz;</span>
-            <span>Scanning {{len .TrackedPubs}} Local Pubs &bull; Cam's Haunts</span>
-            <span class="deco-star" aria-hidden="true">&loz;</span>
-          </div>
-          <p class="haunts-tagline">Cam frequents these locals. Tap any address to open in maps:</p>
-          <div class="pub-chips">
-            {{range .TrackedPubs}}
-              <button type="button" class="pub-chip" onclick="openAddressChooser({{.Name}}, {{.Address}}, {{.Latitude}}, {{.Longitude}})" title="Open {{ .Name }} in maps">
-                <svg class="chip-beer-icon" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
-                <div class="chip-text">
-                  <span class="chip-name">{{.Name}}</span>
-                  <span class="chip-address">{{.Address}}</span>
-                </div>
-                <svg class="chip-arrow" aria-hidden="true"><use href="#icon-arrow-up-right"></use></svg>
-              </button>
-            {{end}}
+          <div class="hero-actions">
+            <button type="button" id="sweep-btn" onclick="triggerManualSweep()" class="btn btn-hero btn-sweep" aria-describedby="sweep-hint">
+              <svg class="btn-icon-spin" id="sweep-icon" width="22" height="22" aria-hidden="true"><use href="#icon-radar-sweep"></use></svg>
+              <span id="sweep-btn-label">Sweep Taps</span>
+            </button>
+            <div class="hero-hint" id="sweep-hint">Checks every pub again right now</div>
           </div>
         </div>
       {{end}}
+    </section>
 
-      <!-- ── PUB RADAR NOTIFICATIONS (PUSH & EMAIL) ── -->
-      <div class="alert-signup-section">
-        <div class="alert-header" role="heading" aria-level="2">
-          <span class="alert-star" aria-hidden="true">&starf;</span>
-          <span>PUB RADAR NOTIFICATIONS</span>
-          <span class="alert-star" aria-hidden="true">&starf;</span>
-        </div>
-        <p class="alert-subtext">Get alerted the moment Cam sits down for a pint:</p>
-
-        <!-- Direct Browser & Phone Notifications -->
-        <div class="push-alert-card">
-          <button type="button" id="push-btn" class="btn-push" onclick="togglePushNotifications()">
-            <svg class="push-icon-svg" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-bell"></use></svg>
-            <span id="push-btn-text">ENABLE NOTIFICATIONS</span>
-          </button>
-          <div id="push-status-note" class="push-status-note" aria-live="polite">Direct browser &amp; phone alerts</div>
-        </div>
-
-        <div class="alert-divider">
-          <span>OR RECEIVE VIA EMAIL</span>
-        </div>
-
-        <!-- Email Subscription Form -->
-        <div id="subscribe-container" style="width: 100%; display: flex; flex-direction: column; align-items: center;">
-          <form id="subscribe-form" class="subscribe-form" onsubmit="handleAlertSubscribe(event)">
-            <input type="email" id="subscribe-email" class="subscribe-input" placeholder="your.name@email.com" required autocomplete="email" aria-label="Email address for pub alerts">
-            <button type="submit" id="subscribe-btn" class="btn-subscribe">EMAIL ALERTS</button>
-          </form>
-          <div id="subscribe-error" class="subscribe-error-banner" style="display:none;" aria-live="assertive"></div>
-        </div>
-
-        <!-- Prominent Subscription Success Confirmation Card -->
-        <div id="subscribe-success" class="subscribe-success-card" style="display:none;" aria-live="polite">
-          <div class="success-badge"><svg class="badge-check-icon" aria-hidden="true"><use href="#icon-check"></use></svg> CHECK YOUR INBOX</div>
-          <div class="success-msg">Confirm link sent to <strong id="success-email-display"></strong></div>
-          <p class="success-sub">Click it and we'll ping you the second Cam sits down for a pint.</p>
-          <button type="button" class="btn-sub-reset" onclick="resetSubscribeForm()">Add another email</button>
-        </div>
-      </div>
-
-      <!-- Saloon Bottom Plaque Trims -->
-      <div class="card-deco-trim bottom-trim amber-glass" aria-hidden="true"></div>
+    <div class="side-column">
+      {{if .AtPub}}
+        {{template "index-locals" .}}
+        {{template "index-alerts" .}}
+      {{else}}
+        {{template "index-alerts" .}}
+        {{template "index-locals" .}}
+      {{end}}
     </div>
   </main>
 
-  <!-- Universal Address Chooser Modal (Lets user pick preferred maps app) -->
+  <!-- Directions sheet: lets the visitor pick their maps app -->
   <div id="address-modal" class="address-modal-overlay" style="display:none;" onclick="closeAddressModal(event)">
     <div class="address-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-pub-name" aria-describedby="sheet-pub-address" onclick="event.stopPropagation()">
+      <div class="sheet-stripes" aria-hidden="true"></div>
       <div class="sheet-header">
         <div class="sheet-title" id="sheet-pub-name">The Grandview</div>
         <div class="sheet-address" id="sheet-pub-address">47 Pearson St, Brunswick West</div>
@@ -390,15 +215,17 @@
     <button type="button" class="btn-status-refresh" onclick="location.reload()">Refresh</button>
   </div>
 
-  <!-- Clean Saloon Footer -->
-  <footer class="saloon-footer">
-    <div class="footer-telemetry" id="last-checked-label">
-      Live beacon &bull; Last sweep: {{ .CheckedAt.Format "15:04:05 MST" }}
-    </div>
-    <div class="footer-quiet-links">
-      <a href="/api/status" target="_blank" rel="noopener" class="footer-link">JSON API</a>
-      <span class="footer-dot">&bull;</span>
-      <a href="https://github.com/c-mco" target="_blank" rel="noopener noreferrer" class="footer-link">@c-mco</a>
+  <footer class="saloon-footer on-dark">
+    <div class="footer-stripes" aria-hidden="true"></div>
+    <div class="footer-inner">
+      <div class="footer-telemetry" id="last-checked-label">
+        Live beacon &bull; Last sweep: {{ .CheckedAt.Format "15:04:05 MST" }}
+      </div>
+      <div class="footer-quiet-links">
+        <a href="/api/status" target="_blank" rel="noopener" class="footer-link">JSON API</a>
+        <span class="footer-dot" aria-hidden="true">&bull;</span>
+        <a href="https://github.com/c-mco" target="_blank" rel="noopener noreferrer" class="footer-link">@c-mco</a>
+      </div>
     </div>
   </footer>
 
@@ -607,12 +434,12 @@
 
       if (enabled) {
         btn.classList.add("active");
-        text.textContent = "NOTIFICATIONS ACTIVE";
-        note.textContent = "This device is set to receive live pub alerts";
+        text.textContent = "Notifications on";
+        note.textContent = "This device gets a ping when Cam sits down. Tap to turn off.";
       } else {
         btn.classList.remove("active");
-        text.textContent = "ENABLE NOTIFICATIONS";
-        note.textContent = "Direct browser & phone alerts";
+        text.textContent = "Notify this device";
+        note.textContent = "One tap. Works on your phone or browser.";
       }
     }
 
@@ -707,7 +534,7 @@
       if (errBanner) errBanner.style.display = "none";
       if (btn) {
         btn.disabled = true;
-        btn.textContent = "JOINING...";
+        btn.textContent = "Joining\u2026";
       }
 
       try {
@@ -735,7 +562,7 @@
       } finally {
         if (btn) {
           btn.disabled = false;
-          btn.textContent = "EMAIL ALERTS";
+          btn.textContent = "Sign up";
         }
       }
     }
@@ -864,3 +691,68 @@
   </script>
 </body>
 </html>
+{{define "index-locals"}}{{if .TrackedPubs}}
+      <!-- Cam's locals: tap any pub for directions. The pub Cam is at goes first. -->
+      <section class="panel haunts-section on-dark" aria-labelledby="haunts-title">
+        <div class="kicker"><span class="ring-dot" aria-hidden="true"></span><span>{{len .TrackedPubs}} {{if eq (len .TrackedPubs) 1}}pub{{else}}pubs{{end}} on the radar</span></div>
+        <h2 class="panel-title haunts-header" id="haunts-title">Cam's locals</h2>
+        <p class="haunts-tagline">Tap a pub for directions.</p>
+        <div class="pub-chips">
+          {{- $here := ""}}{{if and .AtPub .Pub}}{{$here = .Pub.Name}}{{end}}
+          {{- range .TrackedPubs}}{{if and $here (eq .Name $here)}}
+          <button type="button" class="pub-chip is-here" onclick="openAddressChooser({{.Name}}, {{.Address}}, {{.Latitude}}, {{.Longitude}})" aria-label="Directions to {{.Name}}, {{.Address}}. Cam is here now">
+            <span class="chip-text">
+              <span class="chip-name">{{.Name}}<span class="here-tag" aria-hidden="true">HERE NOW</span></span>
+              <span class="chip-address">{{.Address}}</span>
+            </span>
+            <span class="chip-arrow" aria-hidden="true"><svg><use href="#icon-arrow-up-right"></use></svg></span>
+          </button>
+          {{- end}}{{end}}
+          {{- range .TrackedPubs}}{{if not (and $here (eq .Name $here))}}
+          <button type="button" class="pub-chip" onclick="openAddressChooser({{.Name}}, {{.Address}}, {{.Latitude}}, {{.Longitude}})" aria-label="Directions to {{.Name}}, {{.Address}}">
+            <span class="chip-text">
+              <span class="chip-name">{{.Name}}</span>
+              <span class="chip-address">{{.Address}}</span>
+            </span>
+            <span class="chip-arrow" aria-hidden="true"><svg><use href="#icon-arrow-up-right"></use></svg></span>
+          </button>
+          {{- end}}{{end}}
+        </div>
+      </section>
+{{end}}{{end}}
+
+{{define "index-alerts"}}
+      <!-- Pub radar alerts: this device first, email as the fallback -->
+      <section class="panel alert-signup-section" aria-labelledby="alerts-title">
+        <div class="kicker"><span class="ring-dot" aria-hidden="true"></span><span>Pub radar alerts</span></div>
+        <h2 class="panel-title alert-header" id="alerts-title">{{if .AtPub}}Never miss a round{{else}}Want a ping when he gets there?{{end}}</h2>
+        <p class="alert-subtext">{{if .AtPub}}Get a ping the moment Cam sits down for a pint.{{else}}Pub radar alerts land the moment Cam sits down for a pint.{{end}}</p>
+
+        <div class="push-alert-card">
+          <button type="button" id="push-btn" class="btn btn-push" onclick="togglePushNotifications()">
+            <svg width="20" height="20" aria-hidden="true"><use href="#icon-bell"></use></svg>
+            <span id="push-btn-text">Notify this device</span>
+          </button>
+          <div id="push-status-note" class="push-status-note" aria-live="polite">One tap. Works on your phone or browser.</div>
+        </div>
+
+        <div class="alert-divider" aria-hidden="true"></div>
+
+        <div id="subscribe-container">
+          <label for="subscribe-email" class="subscribe-label">Rather have an email?</label>
+          <form id="subscribe-form" class="subscribe-form" onsubmit="handleAlertSubscribe(event)">
+            <input type="email" id="subscribe-email" class="subscribe-input" placeholder="your.name@email.com" required autocomplete="email" aria-describedby="subscribe-fineprint">
+            <button type="submit" id="subscribe-btn" class="btn btn-subscribe">Sign up</button>
+          </form>
+          <div class="subscribe-fineprint" id="subscribe-fineprint">We'll send a link to confirm. Unsubscribe any time.</div>
+          <div id="subscribe-error" class="subscribe-error-banner" style="display:none;" aria-live="assertive"></div>
+        </div>
+
+        <div id="subscribe-success" class="subscribe-success-card" style="display:none;" aria-live="polite">
+          <div class="success-badge"><svg class="badge-check-icon" aria-hidden="true"><use href="#icon-check"></use></svg> CHECK YOUR INBOX</div>
+          <div class="success-msg">Confirm link sent to <strong id="success-email-display"></strong></div>
+          <p class="success-sub">Click it and we'll ping you the second Cam sits down for a pint.</p>
+          <button type="button" class="btn-sub-reset" onclick="resetSubscribeForm()">Add another email</button>
+        </div>
+      </section>
+{{end}}
