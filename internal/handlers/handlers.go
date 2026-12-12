@@ -43,6 +43,7 @@ type Server struct {
 	staticFS      fs.FS
 	staticETags   map[string]string
 	tmpl          *template.Template
+	apiDocsTmpl   *template.Template
 	dashTmpl      *template.Template
 	loginTmpl     *template.Template
 	mux           *http.ServeMux
@@ -156,6 +157,11 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		return nil, fmt.Errorf("failed to parse invites template: %w", err)
 	}
 
+	apiDocsTmpl, err := template.New("api.html").Funcs(funcs).ParseFS(web.FS, "templates/api.html")
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse API docs template: %w", err)
+	}
+
 	loginTmpl, err := template.New("login.html").Funcs(funcs).ParseFS(web.FS, "templates/login.html")
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse login template: %w", err)
@@ -171,6 +177,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		staticFS:      staticSubFS,
 		staticETags:   etags,
 		tmpl:          tmpl,
+		apiDocsTmpl:   apiDocsTmpl,
 		dashTmpl:      dashTmpl,
 		loginTmpl:     loginTmpl,
 		invitesTmpl:   invitesTmpl,
@@ -284,6 +291,8 @@ func (s *Server) routes() {
 
 	// JSON API
 	s.mux.HandleFunc("GET /api/status", s.handleStatusAPI)
+	s.mux.HandleFunc("GET /api", s.handleAPIDocs)
+	s.mux.HandleFunc("GET /api/{$}", s.handleAPIDocs)
 
 	// Email Alerts API
 	s.mux.HandleFunc("POST /api/alerts/subscribe", s.handleSubscribeAPI)
@@ -700,6 +709,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	view := indexView{Status: status, Invite: s.inviteViewFor(r, status), Build: s.build, Nonce: middleware.Nonce(r)}
 	if err := s.tmpl.Execute(w, view); err != nil {
 		log.Printf("template execution error: %v", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}
+}
+
+// handleAPIDocs serves the public API documentation that the footer's
+// "JSON API" link opens.
+func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	if err := s.apiDocsTmpl.Execute(w, struct{ Build Build }{s.build}); err != nil {
+		log.Printf("API docs template error: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	}
 }
