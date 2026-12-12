@@ -172,6 +172,7 @@
               </span>
               <svg class="chevron" width="22" height="22" aria-hidden="true"><use href="#icon-chevron"></use></svg>
             </button>
+            {{template "invite" .}}
           </div>
         </div>
       {{else}}
@@ -190,18 +191,18 @@
           <p class="subtext" id="status-subtext" aria-live="polite">{{.Subtext}}</p>
 
           <div class="hero-actions">
-            <button type="button" id="sweep-btn" onclick="triggerManualSweep()" class="btn btn-hero btn-sweep" aria-describedby="sweep-hint">
-              <svg class="btn-icon-spin" id="sweep-icon" width="22" height="22" aria-hidden="true"><use href="#icon-radar-sweep"></use></svg>
-              <span id="sweep-btn-label">Sweep Taps</span>
+            {{template "invite" .}}
+            <!-- The page re-checks every 30 seconds by itself; this is for the impatient. -->
+            <button type="button" id="sweep-btn" onclick="triggerManualSweep()" class="check-again">
+              <svg class="btn-icon-spin" id="sweep-icon" width="16" height="16" aria-hidden="true"><use href="#icon-radar-sweep"></use></svg>
+              <span id="sweep-btn-label">Check again</span>
             </button>
-            <div class="hero-hint" id="sweep-hint">Checks every pub again right now</div>
           </div>
         </div>
       {{end}}
     </section>
 
     <div class="side-column">
-      {{template "invite" .}}
       {{if .AtPub}}
         {{template "index-locals" .}}
         {{template "index-alerts" .}}
@@ -405,6 +406,8 @@
       try {
         let sub = await swRegistration.pushManager.getSubscription();
         if (!sub) return;
+        // Made only to hear back about a beer invite: not an alert signup.
+        if (inviteOnlyPush() === sub.endpoint) return;
 
         // The browser remembering a subscription doesn't mean the server still
         // has it, or that it was made with the server's current key. Check the
@@ -444,7 +447,15 @@
       return true;
     }
 
+    function inviteOnlyPush() {
+      try { return localStorage.getItem("whereiscam.inviteOnlyPush"); } catch (e) { return null; }
+    }
+
     function savePushSubscription(sub) {
+      // Turning alerts on makes this a real alerts subscription, so it no
+      // longer counts as one made only for a beer invite.
+      try { localStorage.removeItem("whereiscam.inviteOnlyPush"); } catch (e) { /* private mode */ }
+      if (window.caches) caches.delete("whereiscam-flags").catch(() => {});
       const subJSON = sub.toJSON();
       return fetch("/api/push/subscribe", {
         method: "POST",
@@ -627,7 +638,7 @@
         btn.classList.add("is-scanning");
         btn.setAttribute("aria-busy", "true");
       }
-      if (label) label.textContent = "Sweeping Taps...";
+      if (label) label.textContent = "Checking...";
 
       const sub = document.getElementById("status-subtext");
       const setSubtext = (text) => {
@@ -653,7 +664,7 @@
         if (btn) btn.removeAttribute("aria-busy");
         setTimeout(() => {
           if (btn) btn.classList.remove("is-scanning");
-          if (label) label.textContent = "Sweep Taps";
+          if (label) label.textContent = "Check again";
           isSweeping = false;
         }, 500);
       }
@@ -670,7 +681,10 @@
     function visitorIsBusy() {
       const email = document.getElementById("subscribe-email");
       const typing = email && (document.activeElement === email || email.value.trim() !== "");
-      return isAddressModalOpen() || typing;
+      // Don't reload under someone filling in a beer invite.
+      const inviteForm = document.getElementById("invite-form");
+      const inviting = inviteForm && !inviteForm.hidden;
+      return isAddressModalOpen() || typing || inviting;
     }
 
     function statusChanged() {

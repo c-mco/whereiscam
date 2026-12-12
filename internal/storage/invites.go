@@ -21,8 +21,8 @@ type Invite struct {
 	ReplyPub  string // the pub named in a "come to me" reply
 	RepliedAt time.Time
 
-	// Push subscription of the visitor's browser, if they already had
-	// whereis.cam alerts switched on. Used once, to tell them Cam's answer.
+	// Push subscription of the visitor's browser, if they asked to hear Cam's
+	// answer. Used once, for that answer, and kept apart from pub alerts.
 	PushEndpoint string
 	PushP256DH   string
 	PushAuth     string
@@ -143,6 +143,18 @@ func (db *DB) RecentInvites(limit int) ([]Invite, error) {
 func (db *DB) ReplyToInvite(id int64, reply, replyPub string, now time.Time) (bool, error) {
 	res, err := db.conn.Exec(`UPDATE invites SET reply = ?, reply_pub = ?, replied_at = ?
 		WHERE id = ? AND reply = ''`, reply, replyPub, now.UTC().Format(time.RFC3339), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// SetInvitePush saves the browser to notify when Cam answers. It only saves
+// while the invite is still waiting, and reports whether it did.
+func (db *DB) SetInvitePush(id int64, endpoint, p256dh, auth string) (bool, error) {
+	res, err := db.conn.Exec(`UPDATE invites SET push_endpoint = ?, push_p256dh = ?, push_auth = ?
+		WHERE id = ? AND reply = ''`, endpoint, p256dh, auth, id)
 	if err != nil {
 		return false, err
 	}

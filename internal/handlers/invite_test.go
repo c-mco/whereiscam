@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"whereis.cam/internal/alerts"
 	"whereis.cam/internal/homeassistant"
 	"whereis.cam/internal/netutil"
 	"whereis.cam/internal/storage"
@@ -371,3 +372,146 @@ func TestInviteStatusExpires(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// heroOf is the hero panel's markup, up to the side column.
+func heroOf(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `<section class="panel hero`)
+	end := strings.Index(body, `<div class="side-column">`)
+	if start < 0 || end < start {
+		t.Fatal("couldn't find the hero and side column")
+	}
+	return body[start:end]
+}
+
+func TestInviteIsTheHerosMainAction(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	body := get(t, srv, "/").Body.String()
+	hero := heroOf(t, body)
+	if !strings.Contains(hero, "Shout Cam a beer") || !strings.Contains(hero, `id="invite-form"`) {
+		t.Fatal("the invite button and form should be in the hero")
+	}
+	if strings.Count(body, `id="invite-open"`) != 1 {
+		t.Error("the invite should appear once, not in the side column too")
+	}
+	if strings.Contains(body, "Sweep Taps") {
+		t.Error("the Sweep Taps button should be gone")
+	}
+	invite, check := strings.Index(hero, `id="invite-open"`), strings.Index(hero, `id="sweep-btn"`)
+	if check < 0 || check < invite || !strings.Contains(hero, ">Check again<") {
+		t.Error("a small Check again link should sit under the invite")
+	}
+}
+
+func TestLureSitsUnderDirectionsAtPub(t *testing.T) {
+	srv, _ := inviteServer(t, "The Vic", []string{"zone.the_vic"})
+	hero := heroOf(t, get(t, srv, "/").Body.String())
+	directions, lure := strings.Index(hero, "Get directions"), strings.Index(hero, "Lure Cam to another pub")
+	if directions < 0 || lure < directions {
+		t.Fatal("at a pub, Get directions should stay first with the lure under it")
+	}
+	if !strings.Contains(hero, "btn-invite-lure") {
+		t.Error("the lure should use the quieter button style")
+	}
+}
+
+func TestCheckAgainStaysWhenInvitesAreOff(t *testing.T) {
+	mockHA, srv, err := createMockServer("home", []string{"zone.home"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockHA.Close()
+	hero := heroOf(t, get(t, srv, "/").Body.String())
+	if !strings.Contains(hero, ">Check again<") {
+		t.Error("Check again should still be there with invites off")
+	}
+}
+
+func postNotify(t *testing.T, srv *Server, token, body string) (*httptest.ResponseRecorder, map[string]interface{}) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/invite/"+token+"/notify", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	var out map[string]interface{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec, out
+}
+
+const testPushSub = `{"endpoint":"https://fcm.googleapis.com/fcm/send/abc123","keys":{"p256dh":"BPkey","auth":"authkey"}}`
+
+func TestInviteNotifyIsOptInAndTiedToOneInvite(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	pushSvc, _ := alerts.NewPushService(srv.store, "cam@whereis.cam")
+	srv.pushService = pushSvc
+
+	// A subscription sent with the invite itself is ignored: hearing back is
+	// something people ask for, not something that happens to them.
+	body := basicInvite()
+	body["push"] = map[string]interface{}{"endpoint": "https://fcm.googleapis.com/fcm/send/old", "keys": map[string]string{"p256dh": "k", "auth": "a"}}
+	_, out := postInvite(t, srv, "", body)
+	token, _ := out["token"].(string)
+	inv, err := srv.store.InviteByToken(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.PushEndpoint != "" {
+		t.Fatal("a push subscription sent with the invite shouldn't be saved")
+	}
+	var status map[string]interface{}
+	_ = json.Unmarshal(get(t, srv, "/api/invite/"+token).Body.Bytes(), &status)
+	if status["notify"] != false {
+		t.Errorf("notify should start off, got %v", status["notify"])
+	}
+
+	rec, _ := postNotify(t, srv, token, testPushSub)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("opting in: got %d %s", rec.Code, rec.Body.String())
+	}
+	inv, _ = srv.store.InviteByToken(token)
+	if inv.PushEndpoint != "https://fcm.googleapis.com/fcm/send/abc123" || inv.PushP256DH != "BPkey" || inv.PushAuth != "authkey" {
+		t.Errorf("subscription not saved on the invite: %+v", inv)
+	}
+	_ = json.Unmarshal(get(t, srv, "/api/invite/"+token).Body.Bytes(), &status)
+	if status["notify"] != true {
+		t.Errorf("status should say notify is on, got %v", status["notify"])
+	}
+	if n := len(pushSvc.ActiveSubscriptions()); n != 0 {
+		t.Errorf("opting in to one answer must not join pub alerts, got %d alert subscriptions", n)
+	}
+}
+
+func TestInviteNotifyRejectsBadRequests(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	pushSvc, _ := alerts.NewPushService(srv.store, "cam@whereis.cam")
+	srv.pushService = pushSvc
+	_, out := postInvite(t, srv, "", basicInvite())
+	token, _ := out["token"].(string)
+
+	if rec, _ := postNotify(t, srv, "nope", testPushSub); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown token: got %d", rec.Code)
+	}
+	if rec, _ := postNotify(t, srv, token, `{"endpoint":"https://evil.example/push","keys":{"p256dh":"k","auth":"a"}}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("endpoint off the push gateways: got %d", rec.Code)
+	}
+	if rec, _ := postNotify(t, srv, token, `{"endpoint":"https://fcm.googleapis.com/fcm/send/x"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("missing keys: got %d", rec.Code)
+	}
+
+	inv, _ := srv.store.InviteByToken(token)
+	if rec, _ := adminPost(t, srv, "/dashboard/invites/"+strconv.FormatInt(inv.ID, 10)+"/reply", `{"reply":"no"}`); rec.Code != http.StatusOK {
+		t.Fatalf("reply: got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec, _ := postNotify(t, srv, token, testPushSub); rec.Code != http.StatusConflict {
+		t.Errorf("opting in after Cam answered: got %d", rec.Code)
+	}
+	inv, _ = srv.store.InviteByToken(token)
+	if inv.PushEndpoint != "" {
+		t.Error("an answered invite shouldn't take a subscription")
+	}
+
+	srv.pushService = nil
+	if rec, _ := postNotify(t, srv, token, testPushSub); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("without push set up: got %d", rec.Code)
+	}
+}

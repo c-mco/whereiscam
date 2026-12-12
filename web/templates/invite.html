@@ -1,63 +1,65 @@
 {{define "invite"}}{{if .Invite.Enabled}}
-      <!-- Shout Cam a beer (invite.go, invite.js, invite.css) -->
-      <link rel="stylesheet" href="{{asset "invite.css"}}">
-      <section class="panel invite-section" aria-labelledby="invite-title" data-kind="{{.Invite.Kind}}">
-        <div class="kicker"><span class="ring-dot" aria-hidden="true"></span><span>{{if eq .Invite.Kind "lure"}}Better pub?{{else}}Shout a round{{end}}</span></div>
-        <h2 class="panel-title invite-title" id="invite-title">{{if eq .Invite.Kind "lure"}}Lure Cam to another pub{{else}}Fancy a pint with Cam?{{end}}</h2>
-        {{if .Invite.BookedOut}}
-          <p class="invite-subtext invite-booked">Cam's booked out with invites for today. Try again tomorrow.</p>
-        {{else}}
-          <p class="invite-subtext" id="invite-blurb">{{if eq .Invite.Kind "lure"}}Reckon you've got a better spot? Send him an invite and see if he moves.{{else}}Tell him where you'll be and his phone buzzes. He'll answer right here.{{end}}</p>
-          <button type="button" id="invite-open" class="btn btn-hero btn-invite" aria-expanded="false" aria-controls="invite-form" aria-describedby="invite-blurb">
-            <svg width="22" height="22" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
-            <span>{{if eq .Invite.Kind "lure"}}Send an invite{{else}}Shout Cam a beer{{end}}</span>
-          </button>
+            <!-- Shout Cam a beer, in the hero (invite.go, invite.js, invite.css) -->
+            <link rel="stylesheet" href="{{asset "invite.css"}}">
+            <div class="invite-section hero-invite" data-kind="{{.Invite.Kind}}">
+              {{if .Invite.BookedOut}}
+                <p class="invite-booked">Cam's booked out with invites for today. Try again tomorrow.</p>
+              {{else}}
+                <button type="button" id="invite-open" class="btn {{if eq .Invite.Kind "lure"}}btn-invite-lure{{else}}btn-hero{{end}} btn-invite" aria-expanded="false" aria-controls="invite-form" aria-describedby="invite-blurb">
+                  <svg width="22" height="22" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
+                  <span>{{if eq .Invite.Kind "lure"}}Lure Cam to another pub{{else}}Shout Cam a beer{{end}}</span>
+                </button>
+                <div class="hero-hint invite-blurb" id="invite-blurb">{{if eq .Invite.Kind "lure"}}Got a better spot? Send him an invite and see if he moves.{{else}}His phone buzzes, and he'll answer right here.{{end}}</div>
 
-          <form id="invite-form" class="invite-form" hidden novalidate>
-            <label class="invite-field">
-              <span>Your name</span>
-              <input type="text" name="name" maxlength="40" required autocomplete="given-name">
-            </label>
+              <form id="invite-form" class="invite-form" hidden novalidate>
+                <label class="invite-field">
+                  <span>Your name</span>
+                  <input type="text" name="name" maxlength="40" required autocomplete="given-name">
+                </label>
 
-            <label class="invite-field">
-              <span>Which pub</span>
-              <select name="pub">
-                {{range .Invite.Pubs}}<option value="{{.}}">{{.}}</option>{{end}}
-                <option value="elsewhere">Somewhere else</option>
-              </select>
-            </label>
+                <label class="invite-field">
+                  <span>Which pub</span>
+                  <select name="pub">
+                    {{range .Invite.Pubs}}<option value="{{.}}">{{.}}</option>{{end}}
+                    <option value="elsewhere">Somewhere else</option>
+                  </select>
+                </label>
 
-            <label class="invite-field invite-elsewhere" hidden>
-              <span>Pub name</span>
-              <input type="text" name="elsewhere" maxlength="60" autocomplete="off">
-            </label>
+                <label class="invite-field invite-elsewhere" hidden>
+                  <span>Pub name</span>
+                  <input type="text" name="elsewhere" maxlength="60" autocomplete="off">
+                </label>
 
-            <fieldset class="invite-when">
-              <legend>When</legend>
-              <label><input type="radio" name="when" value="now" checked> Now</label>
-              <label><input type="radio" name="when" value="later"> Later today</label>
-            </fieldset>
+                <fieldset class="invite-when">
+                  <legend>When</legend>
+                  <label><input type="radio" name="when" value="now" checked> Now</label>
+                  <label><input type="radio" name="when" value="later"> Later today</label>
+                </fieldset>
 
-            <label class="invite-field">
-              <span>Note <small>(optional)</small></span>
-              <textarea name="note" maxlength="140" rows="2" placeholder="First round's on me"></textarea>
-            </label>
+                <label class="invite-field">
+                  <span>Note <small>(optional)</small></span>
+                  <textarea name="note" maxlength="140" rows="2" placeholder="First round's on me"></textarea>
+                </label>
 
-            <div class="invite-hp" aria-hidden="true">
-              <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+                <div class="invite-hp" aria-hidden="true">
+                  <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+                </div>
+
+                <p class="invite-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-hero btn-invite-send">Send the invite</button>
+                <p class="invite-fineprint">Cam gets your name, the pub and your note. Nothing else.</p>
+              </form>
+              {{end}}
+
+              <div id="invite-result" class="invite-result" hidden aria-live="polite">
+                <p class="invite-result-msg"></p>
+                <p class="invite-reply" hidden></p>
+                <div class="invite-notify" hidden>
+                  <button type="button" class="invite-notify-btn" hidden>Notify me when he answers</button>
+                  <p class="invite-notify-note" hidden></p>
+                </div>
+                <button type="button" class="invite-again" hidden>Send another invite</button>
+              </div>
             </div>
-
-            <p class="invite-error" role="alert" hidden></p>
-            <button type="submit" class="btn btn-hero btn-invite-send">Send the invite</button>
-            <p class="invite-fineprint">Cam gets your name, the pub and your note. Nothing else.</p>
-          </form>
-        {{end}}
-
-        <div id="invite-result" class="invite-result" hidden aria-live="polite">
-          <p class="invite-result-msg"></p>
-          <p class="invite-reply" hidden></p>
-          <button type="button" class="invite-again" hidden>Send another invite</button>
-        </div>
-      </section>
-      <script src="{{asset "invite.js"}}" defer></script>
+            <script src="{{asset "invite.js"}}" defer></script>
 {{end}}{{end}}

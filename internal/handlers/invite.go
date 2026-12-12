@@ -79,6 +79,7 @@ func (s *Server) invitesEnabled() bool {
 func (s *Server) inviteRoutes() {
 	s.mux.HandleFunc("POST /api/invite", s.handleInviteCreate)
 	s.mux.HandleFunc("GET /api/invite/{token}", s.handleInviteStatus)
+	s.mux.HandleFunc("POST /api/invite/{token}/notify", s.handleInviteNotify)
 	s.mux.HandleFunc("GET /dashboard/invites", s.handleInvitesDashboard)
 	s.mux.HandleFunc("GET /dashboard/invites/{id}", s.handleInvitesDashboard)
 	s.mux.HandleFunc("POST /dashboard/invites/{id}/reply", s.handleInviteReply)
@@ -222,10 +223,13 @@ type inviteCreateReq struct {
 	When      string `json:"when"`
 	Note      string `json:"note"`
 	Website   string `json:"website"` // honeypot: people never see it, bots fill it in
-	Push      *struct {
-		Endpoint string         `json:"endpoint"`
-		Keys     invitePushKeys `json:"keys"`
-	} `json:"push"`
+}
+
+// inviteNotifyReq is a browser's push subscription, sent when the person who
+// invited Cam asks to hear about his answer.
+type inviteNotifyReq struct {
+	Endpoint string         `json:"endpoint"`
+	Keys     invitePushKeys `json:"keys"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, body map[string]interface{}) {
@@ -328,10 +332,6 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	inv := storage.Invite{Kind: kind, Name: name, PubName: pubName, When: when, Note: note, IP: ip}
-	if p := req.Push; p != nil && p.Endpoint != "" && len(p.Keys.P256DH) < 200 && len(p.Keys.Auth) < 100 &&
-		p.Keys.P256DH != "" && p.Keys.Auth != "" && alerts.ValidatePushEndpoint(p.Endpoint) == nil {
-		inv.PushEndpoint, inv.PushP256DH, inv.PushAuth = p.Endpoint, p.Keys.P256DH, p.Keys.Auth
-	}
 
 	// The limit checks and the insert go together, so two quick taps can't
 	// both slip under the limit.
@@ -439,7 +439,8 @@ func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "That invite has expired.")
 		return
 	}
-	body := map[string]interface{}{"success": true, "status": "waiting", "pub": inv.PubName}
+	body := map[string]interface{}{"success": true, "status": "waiting", "pub": inv.PubName,
+		"notify": inv.PushEndpoint != ""}
 	if inv.Replied() {
 		body["status"] = "replied"
 		body["reply"] = inv.Reply
@@ -447,6 +448,46 @@ func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
 		body["replied_at"] = pub.FormatClockTime(inv.RepliedAt)
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+// handleInviteNotify saves a push subscription on one invite, when the person
+// who sent it asks to be told Cam's answer. It's used once, for that answer,
+// and never joins the pub alerts list.
+func (s *Server) handleInviteNotify(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil || s.pushService == nil {
+		jsonError(w, http.StatusServiceUnavailable, "Notifications aren't available right now.")
+		return
+	}
+	if !isJSON(r) {
+		jsonError(w, http.StatusUnsupportedMediaType, "Send JSON.")
+		return
+	}
+	inv, err := s.store.InviteByToken(r.PathValue("token"))
+	if err != nil || s.now().Sub(inv.CreatedAt) > inviteRetention {
+		jsonError(w, http.StatusNotFound, "That invite has expired.")
+		return
+	}
+	var req inviteNotifyReq
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil {
+		jsonError(w, http.StatusBadRequest, "That didn't come through properly. Try again.")
+		return
+	}
+	if req.Endpoint == "" || req.Keys.P256DH == "" || req.Keys.Auth == "" ||
+		len(req.Keys.P256DH) > 200 || len(req.Keys.Auth) > 100 || alerts.ValidatePushEndpoint(req.Endpoint) != nil {
+		jsonError(w, http.StatusBadRequest, "Your browser sent a subscription we can't use.")
+		return
+	}
+	saved, err := s.store.SetInvitePush(inv.ID, req.Endpoint, req.Keys.P256DH, req.Keys.Auth)
+	if err != nil {
+		log.Printf("invite %d: saving push subscription failed: %v", inv.ID, err)
+		jsonError(w, http.StatusInternalServerError, "Couldn't save that. Try again in a minute.")
+		return
+	}
+	if !saved {
+		jsonError(w, http.StatusConflict, "Cam's already answered. It's on the page.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
 }
 
 // ── Cam's side ──

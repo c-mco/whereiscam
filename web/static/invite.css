@@ -1,23 +1,41 @@
-/* Shout Cam a beer (invite.html / invite.js). An olive panel in the side
-   column, built from home.css's colours, type and .btn. */
-.invite-section {
-  background: var(--olive, #454d1c);
-  color: var(--on-olive, #e7e2c8);
-  padding: 22px 20px 24px;
+/* Shout Cam a beer (invite.html / invite.js). Lives in the hero's actions,
+   on the dark board: the button is the hero's main action (or, at a pub, a
+   quieter one under Get directions), and the form opens as an olive card.
+   Built from home.css's colours, type and .btn. */
+.hero-invite {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
-.invite-section .kicker { color: var(--gold-light, #f7c754); }
-.invite-title { margin-top: -4px; color: var(--cream, #faf4eb); }
-.invite-subtext { font-size: 16px; line-height: 1.4; color: var(--on-olive-2, #ddd8bd); }
+.invite-booked { font-size: 16px; line-height: 1.4; color: #e3d5bf; text-align: center; }
+
+/* At a pub, luring Cam elsewhere sits under the directions ticket. */
+.btn-invite-lure {
+  background: transparent;
+  color: var(--cream, #faf4eb);
+  border: 3px solid var(--gold, #e5a823);
+  box-shadow: none;
+  min-height: 52px;
+  font-size: 16px;
+}
+.btn-invite-lure:hover { background: rgba(229, 168, 35, 0.14); }
+.btn-invite-lure:focus-visible { outline: 3px solid var(--gold-light, #f7c754); outline-offset: 2px; }
+
+.hero-invite .invite-form {
+  background: var(--olive, #454d1c);
+  color: var(--on-olive, #e7e2c8);
+  border: 3px solid var(--brown, #231309);
+  border-radius: 18px;
+  padding: 18px 16px 16px;
+}
 .invite-form {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 .invite-form[hidden], .invite-field[hidden], .invite-result[hidden], .invite-reply[hidden],
-.invite-again[hidden], .invite-error[hidden], .btn-invite[hidden] { display: none; }
+.invite-again[hidden], .invite-error[hidden], .btn-invite[hidden],
+.invite-notify[hidden], .invite-notify-btn[hidden], .invite-notify-note[hidden] { display: none; }
 .invite-field { display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700; color: var(--cream, #faf4eb); }
 .invite-field small { font-weight: 400; color: var(--on-olive-2, #ddd8bd); }
 .invite-form input[type=text], .invite-form select, .invite-form textarea {
@@ -34,7 +52,7 @@
   font-size: 16px;
 }
 .invite-form textarea { resize: vertical; line-height: 1.35; }
-.invite-form :focus-visible, .invite-again:focus-visible {
+.invite-form :focus-visible, .invite-again:focus-visible, .invite-notify-btn:focus-visible {
   outline: 3px solid var(--gold-light, #f7c754);
   outline-offset: 2px;
 }
@@ -73,3 +91,20 @@
   text-decoration: underline;
   cursor: pointer;
 }
+.invite-notify { margin-top: 10px; }
+.invite-notify-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  background: var(--brown, #231309);
+  color: var(--cream, #faf4eb);
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.invite-notify-btn:disabled { opacity: 0.7; cursor: default; }
+.invite-notify-note { font-size: 14px; color: var(--muted, #5c4332); }
