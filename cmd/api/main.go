@@ -16,19 +16,35 @@ import (
 	"whereis.cam/internal/config"
 	"whereis.cam/internal/handlers"
 	"whereis.cam/internal/homeassistant"
+	"whereis.cam/internal/leader"
 	"whereis.cam/internal/middleware"
 	"whereis.cam/internal/netutil"
 	"whereis.cam/internal/pub"
 	"whereis.cam/internal/storage"
 )
 
+// version is the git commit, set at build time:
+// go build -ldflags "-X main.version=$(git rev-parse HEAD)" ./cmd/api
+var version = "dev"
+
 func main() {
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmsgprefix)
 	log.SetPrefix("[whereis.cam] ")
 
+	if len(os.Args) > 1 {
+		os.Exit(runCommand(os.Args[1:]))
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Configuration error: %v", err)
+	}
+	prerelease := cfg.Role == config.RolePrerelease
+	log.Printf("Build %s, running as %s", version, cfg.Role)
+	if prerelease {
+		// Belt and braces: nothing in pre-release can reach a person.
+		cfg.ResendAPIKey = ""
+		cfg.InviteNotifyService = ""
 	}
 
 	hassClient := homeassistant.NewClient(cfg.HassURL, cfg.HassToken, cfg.CacheTTL)
@@ -41,17 +57,21 @@ func main() {
 	}
 	defer store.Close()
 
-	// Auto-migrate legacy JSON files if database is freshly created
-	store.ImportLegacyJSON(cfg.SubscribersPath, cfg.VAPIDKeysPath, cfg.PushSubsPath)
+	var alertsService *alerts.Service
+	var pushService *alerts.PushService
+	if !prerelease {
+		// Auto-migrate legacy JSON files if database is freshly created
+		store.ImportLegacyJSON(cfg.SubscribersPath, cfg.VAPIDKeysPath, cfg.PushSubsPath)
 
-	alertsService, err := alerts.NewService(store, cfg.ResendAPIKey, cfg.ResendFrom, cfg.BaseURL)
-	if err != nil {
-		log.Printf("Warning: failed to initialize alerts service: %v", err)
-	}
+		alertsService, err = alerts.NewService(store, cfg.ResendAPIKey, cfg.ResendFrom, cfg.BaseURL)
+		if err != nil {
+			log.Printf("Warning: failed to initialize alerts service: %v", err)
+		}
 
-	pushService, err := alerts.NewPushService(store, cfg.ResendFrom)
-	if err != nil {
-		log.Printf("Warning: failed to initialize push service: %v", err)
+		pushService, err = alerts.NewPushService(store, cfg.ResendFrom)
+		if err != nil {
+			log.Printf("Warning: failed to initialize push service: %v", err)
+		}
 	}
 
 	server, err := handlers.NewServer(hassClient, detector, alertsService, pushService, store, cfg.AdminPassword)
@@ -71,18 +91,29 @@ func main() {
 	if cfg.InviteNotifyService != "" {
 		log.Printf("Beer invites on: notifying %s", cfg.InviteNotifyService)
 	}
+	server.SetBuild(handlers.Build{Version: version, Prerelease: prerelease})
 	if cfg.AdminPassword == "" {
 		log.Printf("Warning: ADMIN_PASSWORD not set; dashboard password login is disabled")
 	}
 
-	// Start background watcher to broadcast email alerts autonomously. It
-	// stops when shutdown starts, so no new alert begins during a restart.
+	// Background work: the poller that sends email and push alerts, and the
+	// listener for taps on invite notification buttons. It stops when
+	// shutdown starts, so no new alert begins during a restart. During a
+	// deploy two copies share the database, so only the copy holding the
+	// leader lock runs it; the other takes over the moment this one stops.
+	// Pre-release never runs it.
 	pollCtx, stopPolling := context.WithCancel(context.Background())
 	defer stopPolling()
-	server.StartBackgroundPoller(pollCtx, 30*time.Second)
-	// Taps on the reply buttons of invite notifications arrive as Home
-	// Assistant events.
-	server.StartInviteActionListener(pollCtx)
+	if !prerelease {
+		elector := leader.New(cfg.LeaderLockPath, 2*time.Second)
+		server.SetLeaderCheck(elector.Leading)
+		go elector.Run(pollCtx, func(ctx context.Context) {
+			// Taps on the reply buttons of invite notifications arrive as
+			// Home Assistant events.
+			server.StartInviteActionListener(ctx)
+			server.RunBackgroundPoller(ctx, 30*time.Second)
+		})
+	}
 
 	// Apply middleware stack
 	handler := server.Handler()
@@ -136,6 +167,31 @@ func main() {
 
 type alertWaiter interface {
 	WaitForAlerts(ctx context.Context) bool
+}
+
+// runCommand handles the deploy script's helper commands.
+func runCommand(args []string) int {
+	switch args[0] {
+	case "version":
+		fmt.Println(version)
+		return 0
+	case "prerelease-db":
+		// prerelease-db FROM TO: copy production's database for
+		// pr.whereis.cam, apply this build's migrations, remove subscribers,
+		// push devices, invites and visitor logs.
+		if len(args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: whereiscam prerelease-db PRODUCTION.db PRERELEASE.db")
+			return 2
+		}
+		if err := storage.CopyForPrerelease(args[1], args[2]); err != nil {
+			fmt.Fprintf(os.Stderr, "prerelease-db: %v\n", err)
+			return 1
+		}
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q (commands: version, prerelease-db)\n", args[0])
+		return 2
+	}
 }
 
 // Shutdown budget. launchd (and most supervisors) force-stop a process that

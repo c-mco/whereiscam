@@ -56,30 +56,37 @@ All packages pass.
 
 ## Deploy (production on this Mac)
 
-Production runs natively under launchd (`me.whereis.cam`, plist in `~/Library/LaunchAgents/`; a copy is `scripts/me.whereis.cam.plist` in the stewart repo), working dir = `~/whereis.cam`, so it reads that checkout's `.env` and `data/whereiscam.db`. It runs `bin/whereiscam` on 127.0.0.1:8092, logging to `logs/err.log`. nginx runs in Docker (container `nginx`, config in `~/stewart/config/nginx/conf.d/whereis.cam.conf`, mounted read-only). It proxies `whereis.cam` and the Authelia-gated `whereis.itspartyti.me` (dashboard) to `host.docker.internal:8092`; those requests reach the app from `127.0.0.1`.
+Production runs natively under launchd (`me.whereis.cam`, plist in `~/Library/LaunchAgents/`; the copy to install from is `deploy/me.whereis.cam.plist`), working dir = `~/whereis.cam`, so it reads that checkout's `.env` and `data/whereiscam.db`. It runs `bin/whereiscam` on 127.0.0.1:8092, logging to `logs/err.log`. nginx runs in Docker (container `nginx`, config in `~/stewart/config/nginx/conf.d/whereis.cam.conf`, mounted read-only). It proxies `whereis.cam` and the Authelia-gated `whereis.itspartyti.me` (dashboard) to the `whereis_cam` upstream (`host.docker.internal:8092`, with `:8093` as backup), and `pr.whereis.cam` to `:8094` (the file to install from is `deploy/nginx/whereis.cam.conf`); those requests reach the app from `127.0.0.1`.
 
-**Deploys are automatic: merge to `main` and stewart ships it within about a minute.** The launchd job `me.whereis.cam.deploy` (`deploy/me.whereis.cam.deploy.plist`) runs `scripts/deploy.sh` every 60 s. It fetches `main` over public https (no inbound port, no GitHub secrets, no self-hosted runner) and, only when `main` has a commit that isn't deployed yet:
+**Deploys are automatic, with no downtime: merge to `main` and stewart ships it once GitHub's checks pass, within about a minute.** The launchd job `me.whereis.cam.deploy` (`deploy/me.whereis.cam.deploy.plist`) runs `scripts/deploy.sh` every 60 s. It fetches `main` over public https (no inbound port, no GitHub secrets, no self-hosted runner) and, only when `main` has a commit that isn't deployed yet:
 
-1. checks the checkout is a clean `main` and fast-forwards it
-2. backs up the DB (`sqlite3 .backup`, startup runs migrations) and the running binary to `data/deploy/backups/<time>-<commit>/` (newest 5 kept)
-3. runs `go vet ./...` and `go test ./...`
-4. builds `bin/whereiscam.new`, swaps it in, `launchctl kickstart -k`
-5. waits for a **new** pid to answer `/health` and still be the same pid 5 s later
-6. if it doesn't, puts the previous binary back and restarts again
+1. asks GitHub's public API whether the `test` check passed on that commit; still running → try again next minute (alert after 45 min); failed → alert, don't deploy
+2. checks the checkout is a clean `main`, fast-forwards it, runs `go vet` + `go test`, builds `bin/whereiscam-candidate` (with the commit stamped in, see `/health`)
+3. **pre-release** (`pr.whereis.cam`, job `me.whereis.cam.prerelease` on :8094): copies production's DB to `data/prerelease/whereiscam.db` with subscribers, push devices, invites and visitor logs removed (`whereiscam prerelease-db`), which also runs the new migrations on real data; starts the new build there and checks it answers
+4. **production**: backs up the DB and binary to `data/deploy/backups/<time>-<commit>/` (newest 5), starts the **stand-in** (`me.whereis.cam.standin`, :8093) on the new build, then stops the main copy on :8092. nginx's `whereis_cam` upstream lists :8093 as `backup`, so it sends requests there while :8092 restarts. launchd starts :8092 on the new build; once it's healthy and stays up 5 s, the deploy waits 8 s for nginx to switch back and stops the stand-in
+5. if the new :8092 doesn't come up, the previous binary goes back (the stand-in keeps serving meanwhile)
 
-A failure pushes to Cam's phone via `~/stewart/scripts/alert.sh` (tag `whereis-deploy`, cleared by the next good deploy) and that commit isn't retried until `main` moves. Log: `logs/deploy.log`. State: `data/deploy/deployed` and `data/deploy/failed` hold commit ids.
+Only one copy runs the background work (alert poller, invite buttons) at a time: it holds `data/leader.lock` (flock); the other copy serves pages and takes over when the holder exits. `/health` says which (`"background": true`). Pre-release never runs it and sends nothing.
+
+A failure pushes to Cam's phone via `~/stewart/scripts/alert.sh` (tag `whereis-deploy`, cleared by the next good deploy) and that commit isn't retried until `main` moves. Logs: `logs/deploy.log`, `logs/err.log`, `logs/standin.err.log`, `logs/prerelease.err.log`. State: `data/deploy/{deployed,prerelease,failed}` hold commit ids.
 
 ```bash
-scripts/deploy.sh --status     # main vs deployed vs failed, running pid
+scripts/deploy.sh --status     # main, pre-release, production, failed, and each copy's /health
 scripts/deploy.sh --force      # deploy main now (after fixing whatever failed); also `make deploy`
+scripts/deploy.sh --promote    # put what's on pr.whereis.cam into production (with DEPLOY_PROMOTE=manual)
 scripts/deploy.sh --rollback   # back to the binary from before the current deploy; stays there until main moves
 DEPLOY_SKIP_TESTS=1 scripts/deploy.sh --force   # emergency: skip vet/test
+DEPLOY_CI=off scripts/deploy.sh --force         # emergency: don't wait for GitHub's checks
 launchctl bootout gui/$(id -u)/me.whereis.cam.deploy   # pause auto-deploy (bootstrap the plist again to resume)
 ```
 
-Don't edit tracked files in `~/whereis.cam` on stewart: a dirty or non-`main` checkout stops deploys (with an alert) until it's clean and you run `--force`. Rollback restores the binary only; migrations only add tables and columns, so the old binary runs on the newer DB. To restore the DB too: `launchctl bootout gui/$(id -u)/me.whereis.cam`, copy `whereiscam.db` from the backup folder over `data/whereiscam.db`, `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.whereis.cam.plist`.
+To hold builds on pre-release until you say so, add `DEPLOY_PROMOTE=manual` (or `DEPLOY_SOAK_MINUTES=30`) to the deploy plist's `EnvironmentVariables`. One-time setup on stewart (plists, nginx, cert): `deploy/README.md`.
 
-GitHub Actions (`.github/workflows/test.yml`) runs vet and tests on GitHub's machines for every PR and push; it never touches stewart.
+`scripts/test-deploy.sh` (`make test-deploy`) runs all of this against a fake launchd, GitHub and Home Assistant with real nginx in a temp folder, with requests flowing the whole time, and fails on any dropped request. Needs nginx and sqlite3 on the machine; CI runs it when deploy files change.
+
+Don't edit tracked files in `~/whereis.cam` on stewart: a dirty or non-`main` checkout stops deploys (with an alert) until it's clean and you run `--force`. Rollback restores the binary only. **Migrations must only add** (new tables, new nullable or defaulted columns, new indexes): the old build has to run on the new DB, both during the swap and after a rollback. `TestMigrationsOnlyAdd` fails on `DROP`/`RENAME`; to remove something, stop using it in one deploy and drop it in a later one. To restore the DB too: `launchctl bootout gui/$(id -u)/me.whereis.cam`, copy `whereiscam.db` from the backup folder over `data/whereiscam.db`, `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.whereis.cam.plist`.
+
+GitHub Actions (`.github/workflows/test.yml`) runs vet and tests on GitHub's machines for every PR and push; it never touches stewart. Its `test` check is what deploys wait for.
 
 After an nginx config change: `docker exec nginx nginx -t && docker exec nginx nginx -s reload`. Read-only smoke test of the live site (never run `sweep` against prod: it writes data):
 

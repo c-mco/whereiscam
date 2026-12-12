@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The main copy of whereis.cam on :8092 (what nginx sends visitors to). launchd keeps it running,
+  so when scripts/deploy.sh stops it with SIGTERM, launchd starts it again on the new binary.
+
+  ExitTimeOut gives the app time to finish requests and alert sends after SIGTERM (it needs up to
+  8 s) before launchd kills it. The copy that used to live in ~/stewart/scripts had no
+  ExitTimeOut, so launchd used its 5 s default.
+
+  Install (or update) on stewart:
+    cp deploy/me.whereis.cam.plist ~/Library/LaunchAgents/
+    launchctl bootout gui/$(id -u)/me.whereis.cam 2>/dev/null
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.whereis.cam.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>me.whereis.cam</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/cam/whereis.cam/bin/whereiscam</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/cam/whereis.cam</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key>
+    <string>8092</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>ExitTimeOut</key>
+  <integer>20</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/cam/whereis.cam/logs/out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/cam/whereis.cam/logs/err.log</string>
+</dict>
+</plist>

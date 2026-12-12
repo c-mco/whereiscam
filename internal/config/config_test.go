@@ -89,3 +89,43 @@ func TestLoadMissingToken(t *testing.T) {
 		t.Error("expected error when HASS_TOKEN is missing, got nil")
 	}
 }
+
+func TestPrereleaseNeedsItsOwnDatabase(t *testing.T) {
+	dir := t.TempDir()
+	wd, _ := os.Getwd()
+	defer os.Chdir(wd)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HASS_TOKEN", "x")
+	t.Setenv("WHEREIS_ROLE", "prerelease")
+
+	t.Setenv("DB_PATH", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("pre-release without DB_PATH should be refused")
+	}
+	t.Setenv("DB_PATH", "data/whereiscam.db")
+	if _, err := Load(); err == nil {
+		t.Fatal("pre-release on production's database should be refused")
+	}
+	if err := os.WriteFile(".env", []byte("DB_PATH=\"/srv/prod.db\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DB_PATH", "/srv/prod.db")
+	if _, err := Load(); err == nil {
+		t.Fatal("pre-release on the DB_PATH from .env should be refused")
+	}
+	t.Setenv("DB_PATH", "data/prerelease/whereiscam.db")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("pre-release with its own database: %v", err)
+	}
+	if cfg.Role != RolePrerelease || cfg.LeaderLockPath != "data/prerelease/leader.lock" {
+		t.Fatalf("unexpected config: role=%q lock=%q", cfg.Role, cfg.LeaderLockPath)
+	}
+
+	t.Setenv("WHEREIS_ROLE", "staging")
+	if _, err := Load(); err == nil {
+		t.Fatal("an unknown role should be refused")
+	}
+}

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  pr.whereis.cam: the pre-release copy on :8094. Each new commit on main runs here first.
+  It has its own database (a copy of production's with subscribers, push devices, invites and
+  visitor logs removed, refreshed on every deploy), sends no alerts, pushes or invites, refuses
+  anything but GET, shows a "Pre-release" banner and tells search engines to stay away.
+  WHEREIS_ROLE=prerelease refuses to start on production's database.
+
+  Install on stewart:
+    cp deploy/me.whereis.cam.prerelease.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.whereis.cam.prerelease.plist
+  (The next deploy fills in bin/whereiscam-prerelease and its database; until then launchd
+  can't start it, which is fine.)
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>me.whereis.cam.prerelease</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/cam/whereis.cam/bin/whereiscam-prerelease</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/cam/whereis.cam</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key>
+    <string>8094</string>
+    <key>WHEREIS_ROLE</key>
+    <string>prerelease</string>
+    <key>DB_PATH</key>
+    <string>data/prerelease/whereiscam.db</string>
+    <key>BASE_URL</key>
+    <string>https://pr.whereis.cam</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- Restart it if it crashes, but not when a deploy stops it on purpose. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/cam/whereis.cam/logs/prerelease.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/cam/whereis.cam/logs/prerelease.err.log</string>
+</dict>
+</plist>
