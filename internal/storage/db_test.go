@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -397,5 +398,135 @@ func TestSubscriberByToken(t *testing.T) {
 	}
 	if _, ok := db.SubscriberByToken("nope"); ok {
 		t.Fatalf("unknown token should not be found")
+	}
+}
+
+func TestSignupNeedsConfirmation(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+
+	req, err := db.RequestSubscription("Mate@Example.com", now)
+	if err != nil || req.ConfirmToken == "" || req.AlreadyActive {
+		t.Fatalf("new signup should get a confirm token: %+v %v", req, err)
+	}
+	if subs, _ := db.ActiveSubscribers(); len(subs) != 0 {
+		t.Fatalf("unconfirmed signup is getting alerts")
+	}
+
+	// Asking again within the resend gap sends no second email.
+	again, _ := db.RequestSubscription("mate@example.com", now.Add(time.Minute))
+	if again.ConfirmToken != "" {
+		t.Errorf("second confirm email sent within %v", ConfirmResendGap)
+	}
+
+	if _, ok := db.ConfirmSubscription(req.ConfirmToken, now.Add(time.Hour)); !ok {
+		t.Fatal("confirm failed")
+	}
+	if subs, _ := db.ActiveSubscribers(); len(subs) != 1 {
+		t.Fatalf("confirmed subscriber not active")
+	}
+	// Each link works once.
+	if _, ok := db.ConfirmSubscription(req.ConfirmToken, now.Add(2*time.Hour)); ok {
+		t.Errorf("confirm link worked twice")
+	}
+	if r, _ := db.RequestSubscription("mate@example.com", now.Add(3*time.Hour)); !r.AlreadyActive || r.ConfirmToken != "" {
+		t.Errorf("already active address should get no confirm email: %+v", r)
+	}
+}
+
+func TestOldConfirmLinkCantRestartAlertsAfterUnsubscribe(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+
+	first, _ := db.RequestSubscription("mate@example.com", now)
+	second, _ := db.RequestSubscription("mate@example.com", now.Add(ConfirmResendGap+time.Minute))
+	if second.ConfirmToken == "" || second.ConfirmToken == first.ConfirmToken {
+		t.Fatalf("a new request after the gap should get a fresh link")
+	}
+	if _, ok := db.ConfirmSubscription(first.ConfirmToken, now.Add(time.Hour)); ok {
+		t.Errorf("the replaced link still works")
+	}
+	sub, ok := db.ConfirmSubscription(second.ConfirmToken, now.Add(time.Hour))
+	if !ok {
+		t.Fatal("confirm failed")
+	}
+	db.UnsubscribeEmail(sub.Token)
+	if _, ok := db.ConfirmSubscription(second.ConfirmToken, now.Add(2*time.Hour)); ok {
+		t.Errorf("used confirm link restarted alerts after unsubscribe")
+	}
+
+	// Re-subscribing after an unsubscribe needs a fresh confirm.
+	back, _ := db.RequestSubscription("mate@example.com", now.Add(3*time.Hour))
+	if back.ConfirmToken == "" {
+		t.Fatalf("re-signup should send a confirm link")
+	}
+	if subs, _ := db.ActiveSubscribers(); len(subs) != 0 {
+		t.Errorf("re-signup restarted alerts before confirming")
+	}
+}
+
+func TestConfirmLinkExpires(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	req, _ := db.RequestSubscription("mate@example.com", now)
+	if _, ok := db.ConfirmSubscription(req.ConfirmToken, now.Add(ConfirmLinkTTL+time.Minute)); ok {
+		t.Errorf("confirm link still works after %v", ConfirmLinkTTL)
+	}
+}
+
+func TestExistingSubscribersStayActiveAfterUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	conn, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The subscribers table as it is in production before this change.
+	for _, stmt := range []string{
+		`CREATE TABLE subscribers (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, token TEXT UNIQUE NOT NULL, created_at DATETIME NOT NULL, active BOOLEAN NOT NULL DEFAULT 1, unsubscribed_at DATETIME)`,
+		`INSERT INTO subscribers (email, token, created_at, active) VALUES ('old@example.com', 't1', '2026-10-01T10:00:00+11:00', 1)`,
+		`INSERT INTO subscribers (email, token, created_at, active, unsubscribed_at) VALUES ('gone@example.com', 't2', '2026-10-01T10:00:00+11:00', 0, '2026-10-21T10:00:00+11:00')`,
+	} {
+		if _, err := conn.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conn.Close()
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	subs, _ := db.ActiveSubscribers()
+	if len(subs) != 1 || subs[0].Email != "old@example.com" {
+		t.Fatalf("existing subscriber lost alerts in the upgrade: %+v", subs)
+	}
+	all, _ := db.AllSubscribers(10, 0)
+	for _, s := range all {
+		if s.Pending {
+			t.Errorf("%s shows as waiting to confirm after the upgrade", s.Email)
+		}
+	}
+	// Opening the database again doesn't re-run the upgrade.
+	db.Close()
+	db2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	if subs, _ := db2.ActiveSubscribers(); len(subs) != 1 {
+		t.Fatalf("reopening changed subscribers: %+v", subs)
 	}
 }

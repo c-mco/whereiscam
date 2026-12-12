@@ -58,6 +58,7 @@ type Server struct {
 	now           func() time.Time
 	sessions      map[string]time.Time
 	loginFailures map[string]*loginFailure
+	signupCounts  map[string]*loginFailure
 }
 
 const (
@@ -66,6 +67,8 @@ const (
 
 	maxLoginFailures   = 5
 	loginFailureWindow = 15 * time.Minute
+	maxSignupsPerIP    = 5
+	signupWindow       = 10 * time.Minute
 	subscribersPerPage = 100
 )
 
@@ -104,6 +107,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		mux:           http.NewServeMux(),
 		sessions:      make(map[string]time.Time),
 		loginFailures: make(map[string]*loginFailure),
+		signupCounts:  make(map[string]*loginFailure),
 		pubSwitchHold: defaultPubSwitchHold,
 		pubLeaveGrace: defaultPubLeaveGrace,
 		now:           time.Now,
@@ -185,6 +189,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/alerts/subscribe", s.handleSubscribeAPI)
 	s.mux.HandleFunc("GET /unsubscribe", s.handleUnsubscribePage)
 	s.mux.HandleFunc("POST /unsubscribe", s.handleUnsubscribe)
+	s.mux.HandleFunc("GET /confirm", s.handleConfirmPage)
+	s.mux.HandleFunc("POST /confirm", s.handleConfirm)
 
 	// Web Push API
 	s.mux.HandleFunc("GET /api/push/vapid-public-key", s.handlePushVapidKey)
@@ -527,8 +533,16 @@ func (s *Server) handleSubscribeAPI(w http.ResponseWriter, r *http.Request) {
 		req.Email = r.FormValue("email")
 	}
 
-	sub, isNew, err := s.alertsService.Subscribe(req.Email)
-	if err != nil {
+	if !s.allowSignup(s.trustedProxies.ClientIP(r)) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "Too many signups from here. Try again in a few minutes.",
+		})
+		return
+	}
+
+	if _, err := s.alertsService.RequestSignup(req.Email); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"success": false,
@@ -537,15 +551,71 @@ func (s *Server) handleSubscribeAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isNew {
-		s.alertsService.SendWelcomeEmail(sub)
-	}
-
+	// Same answer whether the address is new, pending or already on the
+	// list, so the form can't be used to find out who's subscribed.
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
-		"message": "You're on the list! We'll alert you next time Cam hits the pub.",
+		"message": "Check your inbox. Click the link in the email to start getting alerts.",
 	})
+}
+
+// allowSignup caps signups per IP, so the form can't be used to send confirm
+// emails to a long list of addresses.
+func (s *Server) allowSignup(ip string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for k, c := range s.signupCounts {
+		if now.Sub(c.first) > signupWindow {
+			delete(s.signupCounts, k)
+		}
+	}
+	c, ok := s.signupCounts[ip]
+	if !ok {
+		c = &loginFailure{first: now}
+		s.signupCounts[ip] = c
+	}
+	if c.count >= maxSignupsPerIP {
+		return false
+	}
+	c.count++
+	return true
+}
+
+// handleConfirmPage shows a button rather than confirming on a plain GET, for
+// the same reason as unsubscribe: mail scanners open every link in an email,
+// and a GET that confirmed would let them sign up any address they scan.
+func (s *Server) handleConfirmPage(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	var sub storage.Subscriber
+	found := false
+	if s.alertsService != nil && token != "" {
+		sub, found = s.alertsService.PendingSignup(token)
+	}
+	if !found {
+		renderAlertsPage(w, http.StatusNotFound, "Confirm", "That link has expired or was already used.", "If you're already getting alerts, you're all set. If not, sign up again on the home page.", "")
+		return
+	}
+	form := fmt.Sprintf(`<form method="post" action="/confirm">
+        <input type="hidden" name="token" value="%s">
+        <button type="submit" class="btn-subscribe unsub-btn">YES, SEND ME ALERTS</button>
+      </form>`, html.EscapeString(token))
+	renderAlertsPage(w, http.StatusOK, "Confirm", "Start Cam's pub alerts?", fmt.Sprintf("Press the button and %s will get an email whenever Cam turns up at a pub.", sub.Email), form)
+}
+
+// handleConfirm activates the signup that a confirm link belongs to.
+func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
+	token := r.FormValue("token")
+	if s.alertsService == nil || token == "" {
+		renderAlertsPage(w, http.StatusBadRequest, "Confirm", "That link has expired or was already used.", "If you're already getting alerts, you're all set. If not, sign up again on the home page.", "")
+		return
+	}
+	if _, ok := s.alertsService.ConfirmSignup(token); !ok {
+		renderAlertsPage(w, http.StatusNotFound, "Confirm", "That link has expired or was already used.", "If you're already getting alerts, you're all set. If not, sign up again on the home page.", "")
+		return
+	}
+	renderAlertsPage(w, http.StatusOK, "Confirm", "You're on the list!", "We'll email you the second Cam sits down for a pint. Every alert has an unsubscribe link.", "")
 }
 
 // handleUnsubscribePage shows a confirm button rather than unsubscribing on a
@@ -596,6 +666,10 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
 }
 
 func renderUnsubscribePage(w http.ResponseWriter, status int, headline, subtext, extra string) {
+	renderAlertsPage(w, status, "Unsubscribe", headline, subtext, extra)
+}
+
+func renderAlertsPage(w http.ResponseWriter, status int, title, headline, subtext, extra string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -605,7 +679,7 @@ func renderUnsubscribePage(w http.ResponseWriter, status int, headline, subtext,
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex">
-  <title>Unsubscribe - whereis.cam</title>
+  <title>%s - whereis.cam</title>
   <link rel="stylesheet" href="/static/style.css">
   <style>
     body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; box-sizing: border-box; }
@@ -634,7 +708,7 @@ func renderUnsubscribePage(w http.ResponseWriter, status int, headline, subtext,
     </div>
   </div>
 </body>
-</html>`, html.EscapeString(headline), html.EscapeString(subtext), extra)
+</html>`, html.EscapeString(title), html.EscapeString(headline), html.EscapeString(subtext), extra)
 	_, _ = w.Write([]byte(page))
 }
 

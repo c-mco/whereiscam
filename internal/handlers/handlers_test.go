@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,7 +17,25 @@ import (
 	"whereis.cam/internal/netutil"
 	"whereis.cam/internal/pub"
 	"whereis.cam/internal/storage"
+
+	_ "github.com/mattn/go-sqlite3"
 )
+
+// confirmTokenFor reads the confirm token straight from the database, the
+// way a person would get it from the link in their confirm email.
+func confirmTokenFor(t *testing.T, dbPath, email string) string {
+	t.Helper()
+	conn, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var token sql.NullString
+	if err := conn.QueryRow("SELECT confirm_token FROM subscribers WHERE email = ?", email).Scan(&token); err != nil {
+		t.Fatalf("no signup row for %s: %v", email, err)
+	}
+	return token.String
+}
 
 func createMockServer(camState string, camInZones []string) (*httptest.Server, *Server, error) {
 	mockHA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -240,13 +259,14 @@ func TestIndexHTMLRenderWhenNotAtPub(t *testing.T) {
 
 func TestSubscribeAndUnsubscribeEndpoints(t *testing.T) {
 	tmpDir := t.TempDir()
-	db, err := storage.Open(filepath.Join(tmpDir, "test.db"))
+	dbPath := filepath.Join(tmpDir, "test.db")
+	db, err := storage.Open(dbPath)
 	if err != nil {
 		t.Fatalf("failed to open storage: %v", err)
 	}
 	defer db.Close()
 
-	alertsSvc, err := alerts.NewService(db, "test-key", "alerts@whereis.cam", "https://whereis.cam")
+	alertsSvc, err := alerts.NewService(db, "", "alerts@whereis.cam", "https://whereis.cam")
 	if err != nil {
 		t.Fatalf("failed to create alerts service: %v", err)
 	}
@@ -268,6 +288,24 @@ func TestSubscribeAndUnsubscribeEndpoints(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Errorf("expected 200 OK, got %d. Body: %s", rec.Code, rec.Body.String())
+	}
+	if alertsSvc.CountActive() != 0 {
+		t.Fatalf("signup must not get alerts before the address is confirmed")
+	}
+
+	// 1b. Opening the confirm link shows a button; pressing it confirms.
+	confirm := confirmTokenFor(t, dbPath, "mate@example.com")
+	pageRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pageRec, httptest.NewRequest(http.MethodGet, "/confirm?token="+confirm, nil))
+	if pageRec.Code != http.StatusOK || !strings.Contains(pageRec.Body.String(), `method="post"`) || alertsSvc.CountActive() != 0 {
+		t.Fatalf("GET /confirm should show a button and confirm nothing: %d active=%d", pageRec.Code, alertsSvc.CountActive())
+	}
+	cReq := httptest.NewRequest(http.MethodPost, "/confirm", strings.NewReader("token="+confirm))
+	cReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	cRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(cRec, cReq)
+	if cRec.Code != http.StatusOK || !strings.Contains(cRec.Body.String(), "on the list") {
+		t.Fatalf("confirm POST failed: %d %s", cRec.Code, cRec.Body.String())
 	}
 
 	subs := alertsSvc.ActiveSubscribers()
@@ -762,7 +800,7 @@ func TestSubscribeAcceptsJSONWithCharset(t *testing.T) {
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK || alertsSvc.CountActive() != 1 {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Check your inbox") {
 		t.Fatalf("JSON signup with a charset was refused: %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -794,5 +832,64 @@ func TestOneClickUnsubscribeFromMailApp(t *testing.T) {
 
 	if rec.Code != http.StatusOK || alertsSvc.CountActive() != 0 {
 		t.Fatalf("one-click unsubscribe failed: %d, active=%d", rec.Code, alertsSvc.CountActive())
+	}
+}
+
+func TestSignupCannotTurnOnAlertsForSomeoneElse(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	db, err := storage.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	alertsSvc, _ := alerts.NewService(db, "", "", "https://whereis.cam")
+
+	mockHA, srv, err := createMockServer("not_home", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockHA.Close()
+	srv.alertsService = alertsSvc
+
+	signup := func(email string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/alerts/subscribe", strings.NewReader(`{"email":"`+email+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Already subscribed and brand new get the same answer, so the form
+	// can't be used to find out who's on the list.
+	if _, _, err := alertsSvc.Subscribe("existing@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	a, b := signup("existing@example.com"), signup("stranger@example.com")
+	if a.Body.String() != b.Body.String() {
+		t.Errorf("signup answers differ: %q vs %q", a.Body.String(), b.Body.String())
+	}
+	if alertsSvc.CountActive() != 1 {
+		t.Fatalf("signing up an address must not start alerts until it's confirmed")
+	}
+
+	// A made-up or expired token confirms nothing.
+	req := httptest.NewRequest(http.MethodPost, "/confirm", strings.NewReader("token=deadbeef"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || alertsSvc.CountActive() != 1 {
+		t.Fatalf("a bad token confirmed a signup: %d", rec.Code)
+	}
+
+	// One IP can't spray signups at a list of addresses.
+	limited := false
+	for i := 0; i < 10; i++ {
+		if signup(fmt.Sprintf("victim%d@example.com", i)).Code == http.StatusTooManyRequests {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Errorf("expected signups from one IP to be rate limited")
 	}
 }
