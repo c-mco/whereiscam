@@ -1,0 +1,75 @@
+/* Shout Cam a beer (invite.html / invite.js). An olive panel in the side
+   column, built from home.css's colours, type and .btn. */
+.invite-section {
+  background: var(--olive, #454d1c);
+  color: var(--on-olive, #e7e2c8);
+  padding: 22px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.invite-section .kicker { color: var(--gold-light, #f7c754); }
+.invite-title { margin-top: -4px; color: var(--cream, #faf4eb); }
+.invite-subtext { font-size: 16px; line-height: 1.4; color: var(--on-olive-2, #ddd8bd); }
+.invite-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.invite-form[hidden], .invite-field[hidden], .invite-result[hidden], .invite-reply[hidden],
+.invite-again[hidden], .invite-error[hidden], .btn-invite[hidden] { display: none; }
+.invite-field { display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700; color: var(--cream, #faf4eb); }
+.invite-field small { font-weight: 400; color: var(--on-olive-2, #ddd8bd); }
+.invite-form input[type=text], .invite-form select, .invite-form textarea {
+  width: 100%;
+  min-height: 52px;
+  border: 3px solid var(--brown, #231309);
+  border-radius: 14px;
+  background: #fffaf2;
+  color: var(--brown, #231309);
+  padding: 10px 14px;
+  font: inherit;
+  font-weight: 400;
+  /* 16px or more stops iOS zooming in when the field is tapped */
+  font-size: 16px;
+}
+.invite-form textarea { resize: vertical; line-height: 1.35; }
+.invite-form :focus-visible, .invite-again:focus-visible {
+  outline: 3px solid var(--gold-light, #f7c754);
+  outline-offset: 2px;
+}
+.invite-when { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.invite-when legend { padding: 0; margin-bottom: 4px; font-size: 15px; font-weight: 700; color: var(--cream, #faf4eb); }
+.invite-when label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 16px; }
+.invite-when input { width: 20px; height: 20px; accent-color: var(--gold, #e5a823); }
+.invite-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.invite-error {
+  border: 2px solid var(--burnt, #ba3f0c);
+  background: #fde9dc;
+  color: #8a2c06;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-weight: 700;
+}
+.invite-fineprint { font-size: 13px; color: var(--on-olive-2, #ddd8bd); text-align: center; }
+.invite-result {
+  background: var(--cream, #faf4eb);
+  color: var(--brown, #231309);
+  border: 3px solid var(--brown, #231309);
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+.invite-result-msg { font-size: 15px; color: var(--muted, #5c4332); }
+.invite-reply { margin-top: 6px; font-family: var(--serif, Georgia, serif); font-size: 22px; line-height: 1.2; }
+.invite-again {
+  margin-top: 8px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--burnt, #ba3f0c);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}

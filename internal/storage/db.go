@@ -139,6 +139,10 @@ func (db *DB) migrate() error {
 		return err
 	}
 
+	if err := db.migrateInvites(); err != nil {
+		return err
+	}
+
 	// Auto-normalize legacy timestamp formats in subscribers table
 	rows, err := db.conn.Query("SELECT id, CAST(created_at AS TEXT) FROM subscribers")
 	if err == nil {

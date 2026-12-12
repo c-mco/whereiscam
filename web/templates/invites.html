@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Beer Invites - whereis.cam</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="{{asset "style.css"}}">
+  <style>
+    body { display: block; padding: 16px 12px 40px; min-height: 100vh; }
+    .inv-wrap { max-width: 640px; margin: 0 auto; font-family: var(--font-art-deco-sans, sans-serif); color: var(--text-dark, #231309); }
+    .inv-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .inv-top h1 { margin: 0; font-family: var(--font-chunky-serif, Georgia, serif); font-weight: normal; font-size: 1.6rem; }
+    .inv-top a { color: var(--burnt-orange-dark, #aa3f0f); font-weight: 700; }
+    .inv-note { color: var(--text-muted, #6b503e); margin: 0 0 16px; }
+    .inv-card { background: var(--bg-plaque, #faf4eb); border: 2px solid var(--mission-brown-light, #754c30); border-radius: var(--radius-inner, 16px); padding: 14px 16px; margin-bottom: 14px; }
+    .inv-card.focused { border-color: var(--burnt-orange, #ba3f0c); box-shadow: 0 0 0 3px var(--burnt-orange-glow, rgba(212,84,27,.35)); }
+    .inv-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .inv-name { font-family: var(--font-chunky-serif, Georgia, serif); font-size: 1.2rem; }
+    .inv-time { color: var(--text-muted, #6b503e); font-size: 0.9rem; }
+    .inv-what { margin: 6px 0; }
+    .inv-quote { margin: 6px 0; font-style: italic; }
+    .inv-kind { display: inline-block; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; background: var(--mustard-yellow-soft, #fae4a8); border-radius: 999px; padding: 2px 8px; }
+    .inv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .inv-actions button { font: inherit; font-weight: 700; min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 2px solid var(--mission-brown-dark, #231309); background: var(--mustard-yellow, #e5a823); color: var(--text-dark, #231309); cursor: pointer; }
+    .inv-actions button.quiet { background: transparent; }
+    .inv-actions button.block { background: transparent; border-color: var(--burnt-orange-dark, #aa3f0f); color: var(--burnt-orange-dark, #aa3f0f); margin-left: auto; }
+    .inv-actions button:disabled { opacity: .5; cursor: default; }
+    .inv-answer { margin: 8px 0 0; font-weight: 700; color: var(--pub-green, #1e5a3e); }
+    .inv-msg { margin: 8px 0 0; font-weight: 700; color: var(--burnt-orange-dark, #aa3f0f); }
+    .inv-empty { text-align: center; color: var(--text-muted, #6b503e); padding: 40px 0; }
+  </style>
+</head>
+<body>
+  <main class="inv-wrap">
+    <div class="inv-top">
+      <h1>Beer Invites</h1>
+      <a href="/dashboard">&larr; Dashboard</a>
+    </div>
+    {{if not .Enabled}}<p class="inv-msg">Invites are switched off: set INVITE_NOTIFY_SERVICE to turn the button on.</p>{{end}}
+    <p class="inv-note">Names aren't checked, so anyone can say they're anyone. Invites are deleted after a week.{{if .CurrentPub}} The site is showing you at {{.CurrentPub}}.{{end}}</p>
+
+    {{range .Invites}}
+      <article class="inv-card{{if .Focused}} focused{{end}}" data-id="{{.ID}}">
+        <div class="inv-head">
+          <span class="inv-name">{{.Name}}</span>
+          <span class="inv-time">{{.SentAt}}</span>
+        </div>
+        <p class="inv-what">{{if eq .Kind "lure"}}<span class="inv-kind">Lure</span> {{end}}<strong>{{.PubName}}</strong>, {{.WhenText}}</p>
+        {{if .Note}}<p class="inv-quote">&ldquo;{{.Note}}&rdquo;</p>{{end}}
+        {{if .Replied}}
+          <p class="inv-answer">You answered: {{.ReplyText}}</p>
+        {{else}}
+          <div class="inv-actions">
+            <button type="button" data-reply="omw">On my way</button>
+            <button type="button" data-reply="no" class="quiet">Not tonight</button>
+            {{if $.CurrentPub}}<button type="button" data-reply="cometome" class="quiet">Come to me at {{$.CurrentPub}}</button>{{end}}
+            {{if not .Blocked}}<button type="button" data-block class="block">Block</button>{{end}}
+          </div>
+          <p class="inv-msg" hidden></p>
+        {{end}}
+        {{if and .Replied (not .Blocked)}}<div class="inv-actions"><button type="button" data-block class="block">Block</button></div><p class="inv-msg" hidden></p>{{end}}
+      </article>
+    {{else}}
+      <p class="inv-empty">No invites this week. Yet.</p>
+    {{end}}
+  </main>
+  <script>
+    document.querySelectorAll(".inv-card").forEach((card) => {
+      const id = card.dataset.id;
+      const msg = card.querySelector(".inv-msg");
+      const say = (text) => { if (msg) { msg.textContent = text; msg.hidden = false; } };
+      async function post(path, body) {
+        card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try {
+          const res = await fetch("/dashboard/invites/" + id + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body || {}),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) throw new Error(data.error || "That didn't work.");
+          return data;
+        } catch (e) {
+          card.querySelectorAll("button").forEach((b) => (b.disabled = false));
+          say(e.message);
+          return null;
+        }
+      }
+      card.querySelectorAll("[data-reply]").forEach((btn) => btn.addEventListener("click", async () => {
+        const data = await post("/reply", { reply: btn.dataset.reply });
+        if (data) {
+          const actions = btn.closest(".inv-actions");
+          const done = document.createElement("p");
+          done.className = "inv-answer";
+          done.textContent = "You answered: " + data.reply_text;
+          actions.replaceWith(done);
+          if (msg) msg.hidden = true;
+        }
+      }));
+      card.querySelectorAll("[data-block]").forEach((btn) => btn.addEventListener("click", async () => {
+        if (!confirm("Block whoever sent this from sending more invites?")) return;
+        const data = await post("/block");
+        if (data) { btn.remove(); say("Blocked."); card.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+      }));
+    });
+  </script>
+</body>
+</html>

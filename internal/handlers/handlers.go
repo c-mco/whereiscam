@@ -66,6 +66,12 @@ type Server struct {
 	// alertsInFlight tracks email and push sends started in the background,
 	// so shutdown can let them finish instead of cutting a send off halfway.
 	alertsInFlight sync.WaitGroup
+
+	// Beer invites (invite.go).
+	inviteSettings InviteSettings
+	inviteNotifier inviteNotifier
+	invitesTmpl    *template.Template
+	inviteMu       sync.Mutex
 }
 
 const (
@@ -93,7 +99,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 	etags := staticETags(staticSubFS)
 	funcs := template.FuncMap{"asset": assetURLFunc(etags), "longestWord": longestWordLen}
 
-	tmpl, err := template.New("index.html").Funcs(funcs).ParseFS(web.FS, "templates/index.html")
+	tmpl, err := template.New("index.html").Funcs(funcs).ParseFS(web.FS, "templates/index.html", "templates/invite.html")
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +107,11 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 	dashTmpl, err := template.New("dashboard.html").Funcs(funcs).ParseFS(web.FS, "templates/dashboard.html")
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse dashboard template: %w", err)
+	}
+
+	invitesTmpl, err := parseInvitesTemplate(funcs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse invites template: %w", err)
 	}
 
 	loginTmpl, err := template.New("login.html").Funcs(funcs).ParseFS(web.FS, "templates/login.html")
@@ -120,6 +131,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		tmpl:          tmpl,
 		dashTmpl:      dashTmpl,
 		loginTmpl:     loginTmpl,
+		invitesTmpl:   invitesTmpl,
 		mux:           http.NewServeMux(),
 		sessions:      make(map[string]time.Time),
 		loginFailures: make(map[string]*loginFailure),
@@ -218,6 +230,9 @@ func (s *Server) routes() {
 
 	// Health check
 	s.mux.HandleFunc("GET /health", s.handleHealth)
+
+	// Beer invites
+	s.inviteRoutes()
 }
 
 // immutableCache lets browsers and Cloudflare keep a file for a year without
@@ -571,7 +586,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := s.tmpl.Execute(w, status); err != nil {
+	view := indexView{Status: status, Invite: s.inviteViewFor(status)}
+	if err := s.tmpl.Execute(w, view); err != nil {
 		log.Printf("template execution error: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	}
