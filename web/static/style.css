@@ -835,7 +835,8 @@ body {
   background: var(--bg-plaque-inner);
   color: var(--mission-brown-dark);
   font-family: var(--font-art-deco-sans);
-  font-size: 0.84rem;
+  /* 16px or more, or iOS Safari zooms the whole page when the field is tapped */
+  font-size: 1rem;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -1365,4 +1366,75 @@ button svg.push-icon-svg,
   flex-shrink: 0 !important;
   display: inline-block !important;
   vertical-align: middle;
+}
+
+/* -------------------------------------------------------------------------
+   KEYBOARD FOCUS
+   The default ring is dark on dark borders and disappears on the orange
+   buttons. A burnt orange ring set off from the control by a cream gap
+   reads on the plaque and the sheet (over 5:1 against both).
+   ------------------------------------------------------------------------- */
+a:focus-visible,
+button:focus-visible {
+  outline: 3px solid var(--burnt-orange);
+  outline-offset: 3px;
+}
+
+.subscribe-input:focus-visible {
+  outline: 3px solid var(--burnt-orange);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------------------------
+   STATUS CHANGED WHILE THE VISITOR WAS BUSY
+   ------------------------------------------------------------------------- */
+.status-change-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 0.6rem 0.6rem 1rem;
+  background: var(--mission-brown-dark);
+  color: var(--text-light);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-art-deco-sans);
+  font-size: 0.9rem;
+  box-shadow: 0 8px 20px rgba(35, 19, 9, 0.35);
+}
+.status-change-notice[hidden] {
+  display: none;
+}
+.btn-status-refresh {
+  font: inherit;
+  font-weight: 700;
+  padding: 0.45rem 0.9rem;
+  min-height: 44px;
+  border: 2px solid var(--mustard-yellow);
+  border-radius: var(--radius-pill);
+  background: var(--mustard-yellow);
+  color: var(--mission-brown-dark);
+  cursor: pointer;
+}
+.btn-status-refresh:focus-visible {
+  outline-color: var(--mustard-yellow);
+}
+
+/* -------------------------------------------------------------------------
+   REDUCED MOTION
+   Stop the endless pulse and spin for visitors who've asked for less motion.
+   ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

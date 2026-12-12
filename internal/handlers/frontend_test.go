@@ -1,0 +1,161 @@
+package handlers
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"whereis.cam/internal/homeassistant"
+	"whereis.cam/internal/pub"
+	"whereis.cam/internal/storage"
+)
+
+func get(t *testing.T, srv *Server, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+func TestStaticCacheControl(t *testing.T) {
+	etags := map[string]string{
+		"style.css":                   `"abc123"`,
+		"fonts/calistoga-latin.woff2": `"f00"`,
+	}
+	cases := []struct {
+		path, v, want string
+	}{
+		{"style.css", "abc123", immutableCache},
+		{"style.css", "stale", "no-cache"},
+		{"style.css", "", "no-cache"},
+		{"missing.css", "abc123", "no-cache"},
+		{"fonts/calistoga-latin.woff2", "", immutableCache},
+		{"favicon.svg", "", "no-cache"},
+	}
+	for _, c := range cases {
+		if got := staticCacheControl(c.path, c.v, etags); got != c.want {
+			t.Errorf("staticCacheControl(%q, %q) = %q, want %q", c.path, c.v, got, c.want)
+		}
+	}
+}
+
+// The page links the stylesheet by content hash, and that URL (only that
+// URL) may be cached for a year, so a deploy reaches returning visitors at
+// once while repeat views skip the round trip to the server.
+func TestIndexLinksVersionedStylesheet(t *testing.T) {
+	mockHA, srv, err := createMockServer("home", []string{"zone.home"})
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+	defer mockHA.Close()
+
+	for _, page := range []string{"/", "/dashboard"} {
+		body := get(t, srv, page).Body.String()
+		if !regexp.MustCompile(`href="/static/style\.css\?v=[0-9a-f]{16}"`).MatchString(body) {
+			t.Errorf("%s: expected a versioned stylesheet link, got none", page)
+		}
+	}
+
+	body := get(t, srv, "/").Body.String()
+	href := regexp.MustCompile(`/static/style\.css\?v=[0-9a-f]{16}`).FindString(body)
+
+	rec := get(t, srv, href)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("versioned stylesheet: expected 200, got %d", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != immutableCache {
+		t.Errorf("versioned stylesheet: Cache-Control = %q, want %q", cc, immutableCache)
+	}
+
+	if cc := get(t, srv, "/static/style.css?v=0000000000000000").Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("stale version must revalidate, got Cache-Control %q", cc)
+	}
+	if cc := get(t, srv, "/static/style.css").Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("unversioned stylesheet must revalidate, got Cache-Control %q", cc)
+	}
+	if cc := get(t, srv, "/static/fonts/calistoga-latin.woff2").Header().Get("Cache-Control"); cc != immutableCache {
+		t.Errorf("font: Cache-Control = %q, want %q", cc, immutableCache)
+	}
+}
+
+// When Home Assistant can't be reached the page must not tell visitors Cam
+// isn't at a pub: it doesn't know.
+func TestIndexSaysOfflineWhenHomeAssistantIsDown(t *testing.T) {
+	deadHA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer deadHA.Close()
+
+	store, _ := storage.Open(filepath.Join(os.TempDir(), fmt.Sprintf("test_whereis_offline_%d.db", time.Now().UnixNano())))
+	srv, err := NewServer(homeassistant.NewClient(deadHA.URL, "dummy-token", 2*time.Second), pub.NewDetector("person.cam", nil, nil), nil, nil, store, "cam")
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+
+	rec := get(t, srv, "/")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"Can&#39;t see Cam right now.", "Radar Offline", "const pageOffline = true;"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("offline page: expected %q", want)
+		}
+	}
+	if strings.Contains(body, "not at a pub") {
+		t.Errorf("offline page must not claim Cam is not at a pub")
+	}
+}
+
+func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
+	mockHA, srv, err := createMockServer("home", []string{"zone.home"})
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+	defer mockHA.Close()
+
+	body := get(t, srv, "/").Body.String()
+	for _, want := range []string{
+		// Maps chooser is a real modal dialog, named by the pub.
+		`role="dialog" aria-modal="true" aria-labelledby="sheet-pub-name"`,
+		// Its keyboard handling: Escape closes, focus moves in and back.
+		`e.key === "Escape"`,
+		`setBackgroundInert(true)`,
+		`sheetOpener.focus()`,
+		// Coaster label is exposed (aria-label on a plain div is ignored).
+		`role="img" aria-label="Which pub is Cam at?"`,
+		// Section titles are headings for screen reader navigation.
+		`class="haunts-header" role="heading" aria-level="2"`,
+		`class="alert-header" role="heading" aria-level="2"`,
+		// Sweep results are announced.
+		`id="status-subtext" aria-live="polite"`,
+		// Times stay in Melbourne time with a zone label.
+		`timeZone: "Australia/Melbourne"`,
+		// Polling pauses in background tabs.
+		`"visibilitychange"`,
+		// Link previews when shared.
+		`<meta property="og:title" content="Where's Cam?">`,
+		`<meta name="twitter:card" content="summary">`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("index: expected %q", want)
+		}
+	}
+	if strings.Contains(body, "toLocaleTimeString") {
+		t.Errorf("index: last-sweep time must not use the visitor's locale and zone")
+	}
+
+	atPub := get(t, srv, "/?mock=pub").Body.String()
+	if !strings.Contains(atPub, `<meta property="og:title" content="Cam is at The Grandview!">`) {
+		t.Errorf("at-pub page: expected og:title naming the pub")
+	}
+	if !strings.Contains(atPub, `role="img" aria-label="Cam is at the pub"`) {
+		t.Errorf("at-pub page: expected the coaster to be exposed as an image")
+	}
+}

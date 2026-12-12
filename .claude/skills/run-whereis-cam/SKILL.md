@@ -82,7 +82,8 @@ Production `.env` must have `TRUSTED_PROXIES=127.0.0.1` and `BIND_ADDR=127.0.0.1
 - **Web Push can't be tested headless.** Chrome logs "Push API in incognito mode" / "Registration failed - permission denied". The driver ignores that noise; test push on a real phone.
 - **The "Sweep Taps" button only exists when Cam is *not* at a pub.** It's absent on `?mock=pub` and when started with a zone.
 - **Most dashboard actions reload the page about 800ms after showing their toast.** Wait for `networkidle` before the next click or you'll click a detached node.
-- **Service worker caching.** `web/static/sw.js` is network-first; bump `CACHE_NAME` if you change caching behaviour. A cache-first version once left returning visitors on stale CSS.
+- **Service worker caching.** `web/static/sw.js` is network-first for plain asset URLs and cache-first only for versioned URLs (`?v=<hash>`, written by the `asset` template func) and fonts; bump `CACHE_NAME` if you change caching behaviour. A cache-first version once left returning visitors on stale CSS.
+- **Fonts are cached for a year** (browser, Cloudflare and service worker). To change a font, give the file a new name and update the `@font-face` and preload URLs. Link other assets from templates with `{{asset "name"}}` so their URL changes when the file does.
 - **Remote-User / TRUSTED_PROXIES.** Locally nothing is trusted, so the dashboard needs the password. To test proxy auth, set `TRUSTED_PROXIES=127.0.0.1` and send `Remote-User`.
 
 ## Troubleshooting
