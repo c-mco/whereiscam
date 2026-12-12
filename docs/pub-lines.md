@@ -66,6 +66,9 @@ The page is a joke about Cam and pubs. Keep it that way.
   - **Midsumma and Pride month, the Sydney Gay and Lesbian Mardi Gras weekend:** proud, warm,
     celebratory. These move each year, so use `dates YYYY-MM-DD..YYYY-MM-DD` with the year's
     real dates, checked on the event's own site.
+- **Sport: Cam doesn't care, but he knows it's on.** Grand Final day, Cup Day, the footy, the
+  cricket: the joke is that he's aware of the game and not interested, never that he's a fan,
+  backs a team or has a tip. No team names, no scores, no player names.
 - **Solemn days stay solemn.** Anzac Day lines are respectful. Lest we forget, a quiet beer, no
   edginess. Sorry Day is the same.
 - **Never punch down.** No swearing, nothing mean about anyone, no real people other than Cam,
@@ -74,7 +77,7 @@ The page is a joke about Cam and pubs. Keep it that way.
   characters.
 
 Other dates that may be worth a line, at the writer's judgement: Labour Day (Victoria's, second
-Monday in March), the AFL Grand Final public holiday (set yearly with `dates`), Easter, the end
+Monday in March), the AFL Grand Final public holiday (set yearly with `dates`; a day off he's glad of, a game he isn't watching), Easter, the end
 of daylight saving. None of these call for politics; Labour Day can be pro union, gently.
 
 ## The API
