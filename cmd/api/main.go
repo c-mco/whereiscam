@@ -68,8 +68,11 @@ func main() {
 		log.Printf("Warning: ADMIN_PASSWORD not set; dashboard password login is disabled")
 	}
 
-	// Start background watcher to broadcast email alerts autonomously
-	server.StartBackgroundPoller(context.Background(), 30*time.Second)
+	// Start background watcher to broadcast email alerts autonomously. It
+	// stops when shutdown starts, so no new alert begins during a restart.
+	pollCtx, stopPolling := context.WithCancel(context.Background())
+	defer stopPolling()
+	server.StartBackgroundPoller(pollCtx, 30*time.Second)
 
 	// Apply middleware stack
 	handler := server.Handler()
@@ -110,12 +113,51 @@ func main() {
 
 	<-stop
 	log.Println("Shutting down gracefully...")
+	// A second Ctrl-C or SIGTERM skips the wait.
+	go func() {
+		<-stop
+		log.Println("Second stop signal: exiting now")
+		os.Exit(1)
+	}()
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdown(httpServer, server, stopPolling)
+	fmt.Println("Goodbye!")
+}
+
+type alertWaiter interface {
+	WaitForAlerts(ctx context.Context) bool
+}
+
+// Shutdown budget. launchd (and most supervisors) force-stop a process that
+// hasn't exited about 10 seconds after SIGTERM, so all of this has to fit
+// well inside that.
+const (
+	httpDrainTimeout = 4 * time.Second
+	shutdownBudget   = 8 * time.Second
+)
+
+// shutdown stops new work, lets in-flight page requests and alert sends
+// finish within shutdownBudget, and logs how long each step took so a slow
+// restart shows where the time went.
+func shutdown(httpServer *http.Server, server alertWaiter, stopPolling context.CancelFunc) {
+	start := time.Now()
+	deadline, cancel := context.WithTimeout(context.Background(), shutdownBudget)
 	defer cancel()
 
-	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf("Server shutdown error: %v", err)
+	stopPolling()
+
+	httpCtx, cancelHTTP := context.WithTimeout(deadline, httpDrainTimeout)
+	defer cancelHTTP()
+	if err := httpServer.Shutdown(httpCtx); err != nil {
+		log.Printf("HTTP shutdown: %v after %s; closing remaining connections", err, time.Since(start).Round(time.Millisecond))
+		_ = httpServer.Close()
+	} else {
+		log.Printf("HTTP server stopped after %s", time.Since(start).Round(time.Millisecond))
 	}
-	fmt.Println("Goodbye!")
+
+	if server.WaitForAlerts(deadline) {
+		log.Printf("Alert sends finished after %s", time.Since(start).Round(time.Millisecond))
+	} else {
+		log.Printf("Alert sends still running after %s; exiting anyway", time.Since(start).Round(time.Millisecond))
+	}
 }
