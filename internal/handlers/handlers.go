@@ -42,14 +42,27 @@ type Server struct {
 
 	trustedProxies *netutil.TrustedProxies
 
-	mu            sync.Mutex
-	lastPubState  bool
-	lastPubName   string
+	mu           sync.Mutex
+	lastPubState bool
+	lastPubName  string
+	// Hysteresis for alerts: a different pub must be seen for pubSwitchHold
+	// before it is announced, and Cam must be seen away from any pub for
+	// pubLeaveGrace before he counts as having left. This stops GPS jitter
+	// between neighbouring pubs from sending an alert every poll.
+	pendingPub    string
+	pendingSince  time.Time
+	awaySince     time.Time
+	pubSwitchHold time.Duration
+	pubLeaveGrace time.Duration
+	now           func() time.Time
 	sessions      map[string]time.Time
 	loginFailures map[string]*loginFailure
 }
 
 const (
+	defaultPubSwitchHold = 10 * time.Minute
+	defaultPubLeaveGrace = 10 * time.Minute
+
 	maxLoginFailures   = 5
 	loginFailureWindow = 15 * time.Minute
 	subscribersPerPage = 100
@@ -90,6 +103,9 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		mux:           http.NewServeMux(),
 		sessions:      make(map[string]time.Time),
 		loginFailures: make(map[string]*loginFailure),
+		pubSwitchHold: defaultPubSwitchHold,
+		pubLeaveGrace: defaultPubLeaveGrace,
+		now:           time.Now,
 	}
 
 	s.routes()
@@ -225,7 +241,7 @@ func (s *Server) getStatus(r *http.Request) (pub.Status, error) {
 				{Name: "Foreigner", Address: "102-104 Victoria St, Brunswick", Latitude: -37.764280, Longitude: 144.954560, MapURL: "https://www.google.com/maps/search/?api=1&query=-37.764280,144.954560"},
 				{Name: "The Grandview", Address: "47 Pearson St, Brunswick West", Latitude: -37.766332, Longitude: 144.948903, MapURL: "https://www.google.com/maps/search/?api=1&query=-37.766332,144.948903"},
 				{Name: "The Union", Address: "109 Union St, Brunswick", Latitude: -37.773434, Longitude: 144.953131, MapURL: "https://www.google.com/maps/search/?api=1&query=-37.773434,144.953131"},
-				{Name: "The Vic", Address: "280 Victoria St, Brunswick", Latitude: -37.766832, Longitude: 144.958952, MapURL: "https://www.google.com/maps/search/?api=1&query=-37.766832,144.958952"},
+				{Name: "The Vic", Address: "380 Victoria St, Brunswick", Latitude: -37.766832, Longitude: 144.958952, MapURL: "https://www.google.com/maps/search/?api=1&query=-37.766832,144.958952"},
 			},
 			CheckedAt: time.Now(),
 		}
@@ -329,6 +345,8 @@ func (s *Server) resyncPubState(ctx context.Context) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pendingPub = ""
+	s.awaySince = time.Time{}
 	if status.AtPub && status.Pub != nil {
 		s.lastPubState = true
 		s.lastPubName = status.Pub.Name
@@ -350,34 +368,70 @@ func (s *Server) checkPubTransition(status pub.Status) {
 		}
 	}
 
+	now := s.now()
+
 	if status.AtPub && status.Pub != nil {
-		// New arrival at pub or switched to a different pub
-		if !s.lastPubState || s.lastPubName != status.Pub.Name {
-			s.lastPubState = true
-			s.lastPubName = status.Pub.Name
-			mapURL := ""
-			if status.Directions != nil {
-				mapURL = status.Directions.GoogleMaps
-			}
+		s.awaySince = time.Time{}
+		name := status.Pub.Name
 
-			arrivedAt := status.Pub.ArrivedAt
-			if arrivedAt == "" {
-				arrivedAt = pub.FormatClockTime(time.Now())
+		switch {
+		case s.lastPubState && s.lastPubName == name:
+			// Still at the same pub.
+			s.pendingPub = ""
+			return
+		case s.lastPubState:
+			// Looks like a different pub. Only believe it once it has held
+			// steady for pubSwitchHold, so flapping between neighbours is ignored.
+			if s.pendingPub != name {
+				s.pendingPub = name
+				s.pendingSince = now
+				return
 			}
-
-			// 1. Dispatch Email Alerts
-			if s.alertsService != nil {
-				go s.alertsService.SendPubAlert(status.Pub.Name, arrivedAt, mapURL)
-			}
-
-			// 2. Dispatch Web Push Alerts (Debounced with 3-hour cooldown)
-			if s.pushService != nil {
-				go s.pushService.BroadcastPubAlert(status.Pub.Name, arrivedAt, "https://whereis.cam")
+			if now.Sub(s.pendingSince) < s.pubSwitchHold {
+				return
 			}
 		}
-	} else {
+
+		// New arrival at a pub, or a confirmed move to a different one.
+		s.pendingPub = ""
+		s.lastPubState = true
+		s.lastPubName = name
+		mapURL := ""
+		if status.Directions != nil {
+			mapURL = status.Directions.GoogleMaps
+		}
+
+		arrivedAt := status.Pub.ArrivedAt
+		if arrivedAt == "" {
+			arrivedAt = pub.FormatClockTime(now)
+		}
+
+		// 1. Dispatch Email Alerts
+		if s.alertsService != nil {
+			go s.alertsService.SendPubAlert(name, arrivedAt, mapURL)
+		}
+
+		// 2. Dispatch Web Push Alerts (Debounced with 3-hour cooldown)
+		if s.pushService != nil {
+			go s.pushService.BroadcastPubAlert(name, arrivedAt, "https://whereis.cam")
+		}
+		return
+	}
+
+	s.pendingPub = ""
+	if !s.lastPubState {
+		return
+	}
+	// A brief drop-out (zone flip resetting dwell, a bad GPS fix) shouldn't
+	// count as leaving, or the next poll re-announces the same visit.
+	if s.awaySince.IsZero() {
+		s.awaySince = now
+		return
+	}
+	if now.Sub(s.awaySince) >= s.pubLeaveGrace {
 		s.lastPubState = false
 		s.lastPubName = ""
+		s.awaySince = time.Time{}
 	}
 }
 

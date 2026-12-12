@@ -2,6 +2,7 @@ package pub
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"net/url"
 	"sort"
@@ -119,33 +120,32 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 		}
 	}
 
-	// 2. Check if person is at any pub zone
-	for _, pubZone := range pubZones {
-		if d.personAtZone(*person, pubZone) {
-			pubName := pubZone.FriendlyName()
-			lat, _ := pubZone.Latitude()
-			lon, _ := pubZone.Longitude()
+	// 2. Pick the one pub zone Cam is in. Neighbouring pubs (e.g. The Vic and
+	// Inner North, ~100 m apart) can overlap once GPS accuracy is counted, so
+	// the choice must be deterministic rather than whichever zone a map
+	// iteration happens to visit first.
+	if pubZone, ok := d.selectPubZone(*person, pubZones); ok {
+		pubName := pubZone.FriendlyName()
+		lat, _ := pubZone.Latitude()
+		lon, _ := pubZone.Longitude()
 
-			// Fallback to person GPS if zone lat/long is zero or missing
-			if lat == 0 && lon == 0 {
-				lat, _ = person.Latitude()
-				lon, _ = person.Longitude()
-			}
+		// Fallback to person GPS if zone lat/long is zero or missing
+		if lat == 0 && lon == 0 {
+			lat, _ = person.Latitude()
+			lon, _ = person.Longitude()
+		}
 
-			since := person.LastChanged
-			if since.IsZero() {
-				since = now
-			}
-			dwell := now.Sub(since)
-			if dwell < 0 {
-				dwell = 0
-			}
+		since := person.LastChanged
+		if since.IsZero() {
+			since = now
+		}
+		dwell := now.Sub(since)
+		if dwell < 0 {
+			dwell = 0
+		}
 
-			// Walk-by filter: if dwell time has not reached the threshold, Cam is just walking past
-			if d.minDwellTime > 0 && dwell < d.minDwellTime {
-				continue
-			}
-
+		// Walk-by filter: if dwell time has not reached the threshold, Cam is just walking past
+		if d.minDwellTime <= 0 || dwell >= d.minDwellTime {
 			duration := formatDuration(dwell)
 			directions := BuildDirections(pubName, lat, lon)
 
@@ -256,6 +256,83 @@ func containsWord(s, word string) bool {
 	return false
 }
 
+// selectPubZone returns the single pub zone the person is in, choosing the
+// same zone every time for the same input:
+//  1. The zone Home Assistant itself put the person in (person state).
+//  2. Otherwise, of the zones listed in in_zones / the zone's persons list,
+//     the one whose centre is closest to the person's GPS fix, then the
+//     smaller radius, then entity ID.
+func (d *Detector) selectPubZone(person homeassistant.EntityState, pubZones map[string]homeassistant.EntityState) (homeassistant.EntityState, bool) {
+	ids := make([]string, 0, len(pubZones))
+	for id := range pubZones {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	pState := strings.ToLower(strings.TrimSpace(person.State))
+	for _, id := range ids {
+		z := pubZones[id]
+		if pState == strings.ToLower(z.FriendlyName()) || pState == id || pState == strings.TrimPrefix(id, "zone.") {
+			return z, true
+		}
+	}
+
+	var candidates []homeassistant.EntityState
+	for _, id := range ids {
+		if d.personAtZone(person, pubZones[id]) {
+			candidates = append(candidates, pubZones[id])
+		}
+	}
+	if len(candidates) == 0 {
+		return homeassistant.EntityState{}, false
+	}
+
+	pLat, okLat := person.Latitude()
+	pLon, okLon := person.Longitude()
+	hasFix := okLat && okLon && !(pLat == 0 && pLon == 0)
+
+	sort.SliceStable(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if hasFix {
+			da, okA := zoneDistance(a, pLat, pLon)
+			db, okB := zoneDistance(b, pLat, pLon)
+			if okA != okB {
+				return okA
+			}
+			if okA && da != db {
+				return da < db
+			}
+		}
+		ra, okRA := a.Radius()
+		rb, okRB := b.Radius()
+		if okRA && okRB && ra != rb {
+			return ra < rb
+		}
+		return strings.ToLower(a.EntityID) < strings.ToLower(b.EntityID)
+	})
+	return candidates[0], true
+}
+
+// zoneDistance is the distance in metres from (lat, lon) to the zone centre.
+func zoneDistance(zone homeassistant.EntityState, lat, lon float64) (float64, bool) {
+	zLat, okLat := zone.Latitude()
+	zLon, okLon := zone.Longitude()
+	if !okLat || !okLon || (zLat == 0 && zLon == 0) {
+		return 0, false
+	}
+	return haversineMetres(lat, lon, zLat, zLon), true
+}
+
+func haversineMetres(lat1, lon1, lat2, lon2 float64) float64 {
+	const earthRadius = 6371000.0
+	p1 := lat1 * math.Pi / 180
+	p2 := lat2 * math.Pi / 180
+	dp := (lat2 - lat1) * math.Pi / 180
+	dl := (lon2 - lon1) * math.Pi / 180
+	h := math.Sin(dp/2)*math.Sin(dp/2) + math.Cos(p1)*math.Cos(p2)*math.Sin(dl/2)*math.Sin(dl/2)
+	return 2 * earthRadius * math.Asin(math.Sqrt(h))
+}
+
 // personAtZone checks if the person is inside the given zone.
 func (d *Detector) personAtZone(person, zone homeassistant.EntityState) bool {
 	zid := strings.ToLower(zone.EntityID)
@@ -362,7 +439,7 @@ func ResolvePubAddress(name string) string {
 	case strings.Contains(lower, "the union") || lower == "union":
 		return "109 Union St, Brunswick"
 	case strings.Contains(lower, "the vic") || strings.Contains(lower, "victoria hotel"):
-		return "280 Victoria St, Brunswick"
+		return "380 Victoria St, Brunswick"
 	case strings.Contains(lower, "inner north"):
 		return "10A Russell St, Brunswick"
 	case strings.Contains(lower, "rocky ridge"):

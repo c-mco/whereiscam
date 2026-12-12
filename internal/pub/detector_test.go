@@ -304,7 +304,7 @@ func TestDetectorWalkByFilteredOut(t *testing.T) {
 
 func TestResolvePubAddress(t *testing.T) {
 	cases := map[string]string{
-		"The Vic":      "280 Victoria St, Brunswick",
+		"The Vic":      "380 Victoria St, Brunswick",
 		"Inner North":  "10A Russell St, Brunswick",
 		"Rocky Ridge":  "130 Barkly St, Brunswick East",
 		"Some New Pub": "Some New Pub, Brunswick VIC",
@@ -313,5 +313,56 @@ func TestResolvePubAddress(t *testing.T) {
 		if got := ResolvePubAddress(name); got != want {
 			t.Errorf("ResolvePubAddress(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// innerNorthZone mirrors the real Inner North Brewing location (10A Russell St),
+// about 104 m west of The Vic (380 Victoria St).
+func innerNorthZone() homeassistant.EntityState {
+	return homeassistant.EntityState{
+		EntityID: "zone.inner_north",
+		State:    "0",
+		Attributes: map[string]interface{}{
+			"friendly_name": "Inner North",
+			"icon":          "mdi:glass-mug-variant",
+			"latitude":      -37.7672834,
+			"longitude":     144.9579254,
+			"radius":        25.0,
+		},
+	}
+}
+
+func TestDetectorOverlappingPubsFollowsPersonState(t *testing.T) {
+	detector := NewDetector("person.cam", nil, nil)
+	states := append(sampleStates("Inner North", []string{"zone.the_vic", "zone.inner_north"}), innerNorthZone())
+
+	// Map iteration order is random, so repeat to catch any flapping.
+	for i := 0; i < 200; i++ {
+		status := detector.Detect(states)
+		if status.Pub == nil || status.Pub.Name != "Inner North" {
+			t.Fatalf("run %d: expected Inner North (HA's chosen zone), got %v", i, status.Pub)
+		}
+	}
+}
+
+func TestDetectorOverlappingPubsPicksClosestWhenStateIsNotAPub(t *testing.T) {
+	detector := NewDetector("person.cam", nil, nil)
+	states := append(sampleStates("not_home", []string{"zone.the_vic", "zone.inner_north"}), innerNorthZone())
+	// Standing in The Vic's beer garden, 10 m from its zone centre.
+	states[0].Attributes["latitude"] = -37.76690
+	states[0].Attributes["longitude"] = 144.95885
+
+	for i := 0; i < 200; i++ {
+		status := detector.Detect(states)
+		if status.Pub == nil || status.Pub.Name != "The Vic" {
+			t.Fatalf("run %d: expected The Vic (closest centre), got %v", i, status.Pub)
+		}
+	}
+}
+
+func TestHaversineVicToInnerNorth(t *testing.T) {
+	d := haversineMetres(-37.766814, 144.9589504, -37.7672834, 144.9579254)
+	if d < 95 || d > 115 {
+		t.Fatalf("expected ~104 m between The Vic and Inner North, got %.1f", d)
 	}
 }
