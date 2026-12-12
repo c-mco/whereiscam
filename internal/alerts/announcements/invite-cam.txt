@@ -1,0 +1,15 @@
+WHEREIS.CAM
+
+YOU CAN NOW INVITE CAM TO THE PUB.
+
+whereis.cam used to just tell you where Cam was. Now you get a say in where he goes next.
+
+Press the button, his phone buzzes, and he answers right there on the page. Possibly with his coat already on.
+
+Invite Cam to the pub: {{.SiteURL}}/
+
+Is Cam already at a pub? Try luring him to a better one.
+
+--
+You're getting this one-off because you signed up for pub alerts at whereis.cam. Normal pint-alert service continues.
+Unsubscribe from pub alerts: {{.UnsubscribeURL}}

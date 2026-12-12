@@ -161,3 +161,15 @@ make build
 ```bash
 npm --prefix /Users/cam/stewart/ui-tests test
 ```
+
+### One-off announcement emails
+`cmd/announce` emails a one-off announcement (like a new feature) to active email subscribers (the same people who get pub alerts). The email lives in `internal/alerts/announcements/` (HTML and plain text) and is listed in `announcements` in `internal/alerts/announce.go`. Run it on stewart from `~/whereis.cam`, where `.env` and the database are:
+
+```bash
+go run ./cmd/announce                                   # dry run: lists who would get it, sends nothing
+go run ./cmd/announce -mode preview -out /tmp/announce  # writes the HTML and text to look at
+go run ./cmd/announce -mode test -to you@example.com    # one copy to one address, subject starts [TEST]
+go run ./cmd/announce -mode send -expect 8              # the real send; 8 = the dry run's count
+```
+
+The real send only reaches active subscribers, the same people who get pub alerts (a website signup is only active once its confirm link is clicked). Everyone is recorded in `announcement_sends` before their email goes out, and anyone with a record is skipped, so running it twice never sends anyone a second copy. A failed address stays recorded and isn't retried automatically, because Resend may have sent it anyway.
