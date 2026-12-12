@@ -56,10 +56,10 @@ type Config struct {
 	// AllowMockPreview lets anyone see the ?mock=pub preview. For local
 	// development; production leaves it off.
 	AllowMockPreview bool
-	// PubLinesURL is the "not at a pub" lines file the app reads every
-	// PubLinesRefresh (PUB_LINES_URL). "off" keeps the built-in lines.
-	PubLinesURL     string
-	PubLinesRefresh time.Duration
+	// PubLinesToken is the bearer token for the private /api/lines
+	// endpoints (PUB_LINES_TOKEN). Empty, or under 32 characters, keeps them
+	// off.
+	PubLinesToken string
 	// WorkZones are Home Assistant zones (entity IDs or names) where Cam
 	// is at work, for the work lines (WORK_ZONES).
 	WorkZones []string
@@ -102,18 +102,9 @@ func Load() (*Config, error) {
 		ProxyAuthSecret:     getEnv("PROXY_AUTH_SECRET", ""),
 		AllowMockPreview:    getEnv("ALLOW_MOCK_PREVIEW", "") == "1",
 
-		PubLinesURL:     getEnv("PUB_LINES_URL", "https://raw.githubusercontent.com/c-mco/whereiscam/publines/publines.txt"),
-		PubLinesRefresh: 10 * time.Minute,
-		WorkZones:       splitAndTrim(getEnv("WORK_ZONES", "zone.work"), ","),
-		BusyCalendars:   splitAndTrim(getEnv("BUSY_CALENDARS", ""), ","),
-	}
-	if strings.EqualFold(strings.TrimSpace(cfg.PubLinesURL), "off") {
-		cfg.PubLinesURL = ""
-	}
-	if v := os.Getenv("PUB_LINES_REFRESH_MINUTES"); v != "" {
-		if m, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && m >= 1 {
-			cfg.PubLinesRefresh = time.Duration(m) * time.Minute
-		}
+		PubLinesToken: getEnv("PUB_LINES_TOKEN", ""),
+		WorkZones:     splitAndTrim(getEnv("WORK_ZONES", "zone.work"), ","),
+		BusyCalendars: splitAndTrim(getEnv("BUSY_CALENDARS", ""), ","),
 	}
 	cfg.DashboardURL = strings.TrimRight(getEnv("DASHBOARD_URL", cfg.BaseURL), "/")
 	cfg.Role = strings.ToLower(strings.TrimSpace(getEnv("WHEREIS_ROLE", RoleProduction)))

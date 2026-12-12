@@ -453,33 +453,14 @@ func (d *Detector) atWork(person homeassistant.EntityState, zones map[string]hom
 	return false
 }
 
-// contextLines are the lines for whatever applies right now: today's
-// dates, work, a busy calendar. Empty when nothing does.
-func contextLines(set LineSet, ctx lineContext) []string {
-	var out []string
-	for _, dl := range set.Dated {
-		if dl.Covers(ctx.now) {
-			out = append(out, dl.Lines...)
-		}
-	}
-	if ctx.atWork {
-		out = append(out, set.Work...)
-	}
-	if ctx.busy {
-		out = append(out, set.Busy...)
-	}
-	return out
-}
-
 func (d *Detector) dynamicNotAtPubSubtext(trackedPubs []PubSummary, ctx lineContext) string {
-	set := d.lines.Get()
-	if quips := contextLines(set, ctx); len(quips) > 0 {
+	quips, contextual := d.lines.pick(ctx.now, ctx.atWork, ctx.busy)
+	if contextual {
 		return quips[d.random.Intn(len(quips))]
 	}
-
-	quips := append([]string(nil), set.General...)
 	if len(quips) == 0 {
-		quips = DefaultLines().General
+		// Every general line switched off: fall back to the built-in ones.
+		quips, _ = NewLineStore().pick(ctx.now, false, false)
 	}
 
 	count := len(trackedPubs)

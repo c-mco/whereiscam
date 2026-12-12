@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"whereis.cam/internal/pub"
 )
 
 func TestCopyForPrereleaseKeepsVisitsDropsPeople(t *testing.T) {
@@ -71,6 +73,9 @@ func TestCopyForPrereleaseKeepsVisitsDropsPeople(t *testing.T) {
 	}
 	if n := count("SELECT COUNT(*) FROM pub_visits"); n != 1 {
 		t.Errorf("pub_visits: want 1 row, got %d", n)
+	}
+	if n, want := count("SELECT COUNT(*) FROM pub_lines"), len(pub.DefaultLines()); n != want {
+		t.Errorf("pub_lines: want %d rows, got %d", want, n)
 	}
 	if v, _ := pr.GetSetting("override_mode"); v != "none" {
 		t.Errorf("override setting dropped: %q", v)

@@ -98,6 +98,10 @@ func main() {
 	if cfg.AllowMockPreview {
 		log.Printf("Warning: ALLOW_MOCK_PREVIEW is on; anyone can render the ?mock=pub preview")
 	}
+	server.SetPubLinesToken(cfg.PubLinesToken)
+	if cfg.PubLinesToken != "" && !prerelease {
+		log.Printf("Pub lines API on at /api/lines")
+	}
 	server.SetInvites(handlers.InviteSettings{
 		NotifyService: cfg.InviteNotifyService,
 		DashboardURL:  cfg.DashboardURL,
@@ -119,13 +123,10 @@ func main() {
 	pollCtx, stopPolling := context.WithCancel(context.Background())
 	defer stopPolling()
 
-	// The "not at a pub" lines: every copy reads the lines file for itself,
-	// keeping the built-in lines until it can.
-	if cfg.PubLinesURL != "" {
-		go pub.NewLineFeed(cfg.PubLinesURL, detector.Lines(), cfg.PubLinesRefresh).Run(pollCtx)
-	} else {
-		log.Printf("Pub lines: PUB_LINES_URL is off; using the built-in lines")
-	}
+	// The "not at a pub" lines live in the database. Every copy re-reads
+	// them each minute, so a change made through another copy (two share
+	// the database during a deploy) shows up here too.
+	go server.RunPubLinesReload(pollCtx, time.Minute)
 	if !prerelease {
 		elector := leader.New(cfg.LeaderLockPath, 2*time.Second)
 		server.SetLeaderCheck(elector.Leading)

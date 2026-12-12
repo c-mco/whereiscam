@@ -13,21 +13,18 @@ import (
 // context was picked.
 func contextTestLines(t *testing.T) *LineStore {
 	t.Helper()
-	set, err := ParseLines([]byte(`GENERAL one.
-GENERAL two.
-GENERAL three.
-[work]
-WORK line.
-[busy]
-BUSY line.
-[christmas]
-CHRISTMAS line.
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
 	store := NewLineStore()
-	store.Set(set)
+	store.Set([]Line{
+		{"GENERAL one.", "general"},
+		{"GENERAL two.", ""},
+		{"GENERAL three.", "general"},
+		{"WORK line.", "work"},
+		{"BUSY line.", "busy"},
+		{"CHRISTMAS line.", "christmas"},
+	})
+	if store.Len() != 6 {
+		t.Fatalf("store has %d lines", store.Len())
+	}
 	return store
 }
 
@@ -169,17 +166,20 @@ func TestNotAtPubContextsCombine(t *testing.T) {
 }
 
 func TestContextWithoutLinesForItFallsBack(t *testing.T) {
-	// A file with no work section: at work shows the general lines.
-	set, err := ParseLines([]byte("One.\nTwo.\nThree.\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	// No work lines: at work shows the general lines.
 	store := NewLineStore()
-	store.Set(set)
+	store.Set([]Line{{"One.", "general"}, {"Two.", "general"}})
 	d := newContextDetector(t, ordinaryDay())
 	d.SetLineStore(store)
-	if seen := subtextsFor(d, contextStates("Origin")); seen["One."] == false {
+	if seen := subtextsFor(d, contextStates("Origin")); !seen["One."] {
 		t.Fatalf("no general fallback: %v", seen)
+	}
+
+	// No general lines at all: the built-in ones stand in.
+	store.Set([]Line{{"WORK only.", "work"}})
+	seen := subtextsFor(d, contextStates("not_home"))
+	if seen["WORK only."] || !seen["Every stool in town is unoccupied by Cam. For now."] {
+		t.Fatalf("built-in fallback not used: %v", seen)
 	}
 }
 

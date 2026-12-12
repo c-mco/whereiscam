@@ -76,6 +76,11 @@ type Server struct {
 	signupsHour   loginFailure // every signup, from anyone, this hour
 	pushSubCounts map[string]*loginFailure
 
+	// The private lines API (lines.go).
+	pubLinesToken    string
+	lineAuthFailures map[string]*loginFailure
+	lineWrites       loginFailure // adds and switches this hour, site-wide
+
 	// visitDays holds, for each pub, the days Cam was recorded there.
 	visitMu   sync.Mutex
 	visitDays map[string]map[string]bool
@@ -191,6 +196,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		now:           time.Now,
 	}
 	s.loadVisits()
+	s.ReloadPubLines()
 
 	s.routes()
 	return s, nil
@@ -316,6 +322,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/admin/subscribers/unsubscribe", s.handleAdminDeactivateSub)
 
 	// Health check
+	s.routesPubLines()
+
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 
 	// Beer invites
