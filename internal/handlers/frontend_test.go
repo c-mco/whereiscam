@@ -134,12 +134,14 @@ func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
 		// Section titles are headings for screen reader navigation.
 		`<h2 class="panel-title haunts-header" id="haunts-title">`,
 		`<h2 class="panel-title alert-header" id="alerts-title">`,
-		// Sweep results are announced.
+		// Check-again results are announced.
 		`id="status-subtext" aria-live="polite"`,
 		// Times stay in Melbourne time with a zone label.
 		`timeZone: "Australia/Melbourne"`,
 		// Polling pauses in background tabs.
 		`"visibilitychange"`,
+		// A status change doesn't reload under someone filling in an invite.
+		`const inviting = inviteForm && !inviteForm.hidden;`,
 		// Link previews when shared.
 		`<meta property="og:title" content="Where's Cam?">`,
 		`<meta name="twitter:card" content="summary">`,

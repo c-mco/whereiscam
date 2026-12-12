@@ -371,3 +371,57 @@ func TestInviteStatusExpires(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// heroOf is the hero panel's markup, up to the side column.
+func heroOf(t *testing.T, body string) string {
+	t.Helper()
+	start := strings.Index(body, `<section class="panel hero`)
+	end := strings.Index(body, `<div class="side-column">`)
+	if start < 0 || end < start {
+		t.Fatal("couldn't find the hero and side column")
+	}
+	return body[start:end]
+}
+
+func TestInviteIsTheHerosMainAction(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	body := get(t, srv, "/").Body.String()
+	hero := heroOf(t, body)
+	if !strings.Contains(hero, "Shout Cam a beer") || !strings.Contains(hero, `id="invite-form"`) {
+		t.Fatal("the invite button and form should be in the hero")
+	}
+	if strings.Count(body, `id="invite-open"`) != 1 {
+		t.Error("the invite should appear once, not in the side column too")
+	}
+	if strings.Contains(body, "Sweep Taps") {
+		t.Error("the Sweep Taps button should be gone")
+	}
+	invite, check := strings.Index(hero, `id="invite-open"`), strings.Index(hero, `id="sweep-btn"`)
+	if check < 0 || check < invite || !strings.Contains(hero, ">Check again<") {
+		t.Error("a small Check again link should sit under the invite")
+	}
+}
+
+func TestLureSitsUnderDirectionsAtPub(t *testing.T) {
+	srv, _ := inviteServer(t, "The Vic", []string{"zone.the_vic"})
+	hero := heroOf(t, get(t, srv, "/").Body.String())
+	directions, lure := strings.Index(hero, "Get directions"), strings.Index(hero, "Lure Cam to another pub")
+	if directions < 0 || lure < directions {
+		t.Fatal("at a pub, Get directions should stay first with the lure under it")
+	}
+	if !strings.Contains(hero, "btn-invite-lure") {
+		t.Error("the lure should use the quieter button style")
+	}
+}
+
+func TestCheckAgainStaysWhenInvitesAreOff(t *testing.T) {
+	mockHA, srv, err := createMockServer("home", []string{"zone.home"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockHA.Close()
+	hero := heroOf(t, get(t, srv, "/").Body.String())
+	if !strings.Contains(hero, ">Check again<") {
+		t.Error("Check again should still be there with invites off")
+	}
+}

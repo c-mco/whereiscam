@@ -558,13 +558,36 @@ a:hover {
   margin-left: auto;
 }
 
-.btn-sweep {
-  min-height: 56px;
-  font-size: 17px;
-  letter-spacing: 0.1em;
+/* "Check again": a quiet text button under the hero's main action */
+.check-again {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  color: #e3d5bf;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.btn-sweep.is-scanning .btn-icon-spin {
+.check-again:hover {
+  color: var(--gold-light);
+}
+
+.check-again:focus-visible {
+  outline: 3px solid var(--gold-light);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.check-again.is-scanning .btn-icon-spin {
   animation: sweep-spin 0.9s linear infinite;
 }
 
