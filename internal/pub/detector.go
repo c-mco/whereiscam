@@ -359,13 +359,16 @@ func (d *Detector) personAtZone(person, zone homeassistant.EntityState) bool {
 
 func (d *Detector) dynamicNotAtPubSubtext(trackedPubs []PubSummary) string {
 	quips := []string{
-		"Cam frequents plenty of Brunswick locals, but he is off-duty right now.",
-		"Checked his regular locals: all clear. Check back around happy hour to join him.",
-		"Currently elsewhere in Brunswick. Keep an eye on the radar if you want to catch him for a pint.",
 		"Reports indicate sobriety. Highly irregular for Cam.",
-		"Must be between rounds. Check back soon if you fancy a drink with Cam.",
-		"Check back around happy hour to see which pub he lands at.",
 		"System diagnostics: Pint levels critically low. He is bound to drop in somewhere soon.",
+		"Must be between rounds. Check back soon if you fancy a drink with Cam.",
+		"No sign of him at the bar. The schooner glasses are getting restless.",
+		"Cam is currently off the radar. Probably fixing something that wasn't broken.",
+		"Every stool in town is unoccupied by Cam. For now.",
+		"Thirst levels rising steadily. Expect a sighting before last orders.",
+		"He's not at the pub, which means he's thinking about the pub.",
+		"Radar shows a Cam-shaped gap at the bar. Nature abhors a vacuum.",
+		"All quiet on the Brunswick front. Keep your phone handy.",
 	}
 
 	count := len(trackedPubs)

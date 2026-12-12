@@ -106,9 +106,11 @@
 
   <main class="saloon-container" id="status-card">
     <section class="panel hero on-dark" aria-labelledby="hero-title">
-      <!-- 70s supergraphic: four stripes come out of the coaster, run round the
-           board, then curl up into a loop and drop out of the panel, crossing
-           over themselves. One loop is drawn for phones, one for desktop. -->
+      <!-- 70s supergraphic: four stripes drop in from the top of the panel, loop
+           round the coaster, run round the board, then curl up into a loop and
+           drop out of the bottom, crossing over themselves at both ends. The
+           top loop is the bottom one flipped. Each is drawn for phones and for
+           desktop. -->
       <div class="track track-1" aria-hidden="true"><div class="track track-2"><div class="track track-3"><div class="track track-4"></div></div></div></div>
       <svg class="track-loop track-loop-phone" width="124" height="144" viewBox="0 0 124 144" fill="none" aria-hidden="true">
         <path d="M100 60V144" stroke="#231309" stroke-width="42"/>
@@ -123,6 +125,21 @@
         <path d="M108 159.5A65.5 65.5 0 0 1 42.5 94A65.5 65.5 0 0 1 108 28.5A65.5 65.5 0 0 1 173.5 94V218" stroke="#e86c32" stroke-width="15"/>
         <path d="M108 144.5A50.5 50.5 0 0 1 57.5 94A50.5 50.5 0 0 1 108 43.5A50.5 50.5 0 0 1 158.5 94V218" stroke="#ba3f0c" stroke-width="15"/>
         <path d="M108 129.5A35.5 35.5 0 0 1 72.5 94A35.5 35.5 0 0 1 108 58.5A35.5 35.5 0 0 1 143.5 94V218" stroke="#8a9a32" stroke-width="15"/>
+      </svg>
+
+      <svg class="track-loop track-loop-top track-loop-phone" width="132" height="160" viewBox="0 0 132 160" fill="none" aria-hidden="true">
+        <path d="M108 68V160" stroke="#231309" stroke-width="42"/>
+        <path d="M64 125.5A57.5 57.5 0 0 1 6.5 68A57.5 57.5 0 0 1 64 10.5A57.5 57.5 0 0 1 121.5 68V160" stroke="#e5a823" stroke-width="9"/>
+        <path d="M64 116.5A48.5 48.5 0 0 1 15.5 68A48.5 48.5 0 0 1 64 19.5A48.5 48.5 0 0 1 112.5 68V160" stroke="#e86c32" stroke-width="9"/>
+        <path d="M64 107.5A39.5 39.5 0 0 1 24.5 68A39.5 39.5 0 0 1 64 28.5A39.5 39.5 0 0 1 103.5 68V160" stroke="#ba3f0c" stroke-width="9"/>
+        <path d="M64 98.5A30.5 30.5 0 0 1 33.5 68A30.5 30.5 0 0 1 64 37.5A30.5 30.5 0 0 1 94.5 68V160" stroke="#8a9a32" stroke-width="9"/>
+      </svg>
+      <svg class="track-loop track-loop-top track-loop-desktop" width="206" height="226" viewBox="0 0 206 226" fill="none" aria-hidden="true">
+        <path d="M170 98V226" stroke="#231309" stroke-width="66"/>
+        <path d="M108 182.5A84.5 84.5 0 0 1 23.5 98A84.5 84.5 0 0 1 108 13.5A84.5 84.5 0 0 1 192.5 98V226" stroke="#e5a823" stroke-width="15"/>
+        <path d="M108 167.5A69.5 69.5 0 0 1 38.5 98A69.5 69.5 0 0 1 108 28.5A69.5 69.5 0 0 1 177.5 98V226" stroke="#e86c32" stroke-width="15"/>
+        <path d="M108 152.5A54.5 54.5 0 0 1 53.5 98A54.5 54.5 0 0 1 108 43.5A54.5 54.5 0 0 1 162.5 98V226" stroke="#ba3f0c" stroke-width="15"/>
+        <path d="M108 137.5A39.5 39.5 0 0 1 68.5 98A39.5 39.5 0 0 1 108 58.5A39.5 39.5 0 0 1 147.5 98V226" stroke="#8a9a32" stroke-width="15"/>
       </svg>
 
       {{if .AtPub}}
