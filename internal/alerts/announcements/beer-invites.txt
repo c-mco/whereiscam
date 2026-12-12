@@ -1,0 +1,29 @@
+WHEREIS.CAM - PUB RADAR BULLETIN
+
+YOU CAN NOW SHOUT CAM A BEER.
+
+Until now, whereis.cam could only tell you where Cam is. Now you can tell him where to be.
+
+Tap the new button in the top square, pick a pub, say now or later today, and add a note if you like. His phone buzzes, and he answers right there on the page.
+
+Shout Cam a beer: {{.SiteURL}}/
+
+Already at a pub? The button turns into "Lure Cam to another pub". Got a better spot? See if he moves.
+
+
+TONIGHT'S POSSIBLE ANSWERS
+Three buttons. No small talk.
+
+- ON MY WAY: "Cam's on his way to The Grandview. Get one in for him."
+- NOT TONIGHT: "Cam can't make it this time. Cheers for the shout though!"
+- COME TO ME: "Cam's staying put. Come join him at The Vic instead." (Only when he's already at a pub.)
+
+
+THE FINE PRINT, BRIEFLY
+- Want to know what he says? After you send an invite, tap "Notify me when he answers". You'll hear back about that one invite and nothing else.
+- What Cam sees: your name, the pub and your note. Nothing else.
+- Pacing: two invites an hour each, so make them count.
+
+--
+You're getting this one-off because you signed up for pub alerts at whereis.cam. Normal pint-alert service continues.
+Unsubscribe from pub alerts: {{.UnsubscribeURL}}
