@@ -129,8 +129,8 @@ func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
 		`e.key === "Escape"`,
 		`setBackgroundInert(true)`,
 		`sheetOpener.focus()`,
-		// Coaster label is exposed (aria-label on a plain div is ignored).
-		`role="img" aria-label="Which pub is Cam at?"`,
+		// The coaster is the home link, named for screen readers.
+		`<a href="/" class="coaster-frame not-at-pub" aria-label="whereis.cam home"`,
 		// Section titles are headings for screen reader navigation.
 		`<h2 class="panel-title haunts-header" id="haunts-title">`,
 		`<h2 class="panel-title alert-header" id="alerts-title">`,
@@ -158,8 +158,8 @@ func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
 	if !strings.Contains(atPub, `<meta property="og:title" content="Cam is at The Grandview!">`) {
 		t.Errorf("at-pub page: expected og:title naming the pub")
 	}
-	if !strings.Contains(atPub, `role="img" aria-label="Cam is at the pub"`) {
-		t.Errorf("at-pub page: expected the coaster to be exposed as an image")
+	if !strings.Contains(atPub, `<a href="/" class="coaster-frame at-pub" aria-label="whereis.cam home"`) {
+		t.Errorf("at-pub page: expected the coaster to be the home link")
 	}
 }
 
@@ -185,5 +185,28 @@ func TestHeroSubtextHoldsItsSpace(t *testing.T) {
 		if !strings.Contains(css, want) {
 			t.Errorf("the hero subtext should reserve room so the button doesn't jump: missing %q", want)
 		}
+	}
+}
+
+func TestNoHeaderBarButOfflineStillShows(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	body := get(t, srv, "/").Body.String()
+	if strings.Contains(body, "<header") || strings.Contains(body, "Brunswick, VIC") {
+		t.Error("the header bar is gone: the hero opens the page")
+	}
+	if !strings.Contains(body, `<a href="/" class="coaster-frame not-at-pub" aria-label="whereis.cam home"`) {
+		t.Error("the coaster icon should be the home link now the wordmark's gone")
+	}
+	if !strings.Contains(body, `<main class="saloon-container"`) {
+		t.Error("the page should still have its main landmark")
+	}
+
+	srv.hassClient = homeassistant.NewClient("http://127.0.0.1:1", "token", 200*time.Millisecond)
+	offline := get(t, srv, "/").Body.String()
+	if !strings.Contains(offline, "Radar Offline") {
+		t.Error("with the header gone, the hero's badge still says the radar's offline")
+	}
+	if strings.Count(offline, `class="coaster-frame`) != 1 || strings.Count(offline, `aria-label="whereis.cam home"`) != 1 {
+		t.Error("exactly one coaster home link should render")
 	}
 }
