@@ -8,7 +8,7 @@ Press the button, his phone buzzes, and he answers right there on the page. Poss
 
 Invite Cam to the pub: {{.SiteURL}}/
 
-Already at a pub? Try luring him to a better one.
+Is Cam already at a pub? Try luring him to a better one.
 
 --
 You're getting this one-off because you signed up for pub alerts at whereis.cam. Normal pint-alert service continues.
