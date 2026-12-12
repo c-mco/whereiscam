@@ -20,6 +20,14 @@ type Detector struct {
 	nameKeywords []string
 	minDwellTime time.Duration
 	random       *rand.Rand
+	lines        *LineStore
+	// workZones are the zone entity IDs or names that count as work.
+	workZones []string
+	// busyCalendars are calendar entities whose "on" state (an event is
+	// happening now) means Cam is busy. Only the on/off state is read: an
+	// event's title, place and people never leave Home Assistant's answer.
+	busyCalendars map[string]bool
+	now           func() time.Time
 }
 
 // NewDetector initializes a detector with configuration rules.
@@ -60,22 +68,63 @@ func NewDetector(personEntity string, explicitPubZones []string, iconKeywords []
 		nameKeywords: nameKeywords,
 		minDwellTime: 5 * time.Minute,
 		random:       rand.New(rand.NewSource(time.Now().UnixNano())),
+		lines:        NewLineStore(),
+		now:          time.Now,
 	}
 }
 
+// SetLineStore makes the detector take its "not at a pub" lines from store.
+func (d *Detector) SetLineStore(store *LineStore) {
+	if store != nil {
+		d.lines = store
+	}
+}
+
+// Lines returns the store the detector reads its lines from.
+func (d *Detector) Lines() *LineStore { return d.lines }
+
+// SetWorkZones sets the zones (entity IDs or names) where Cam is at work.
+func (d *Detector) SetWorkZones(zones []string) {
+	d.workZones = d.workZones[:0]
+	for _, z := range zones {
+		if z = strings.ToLower(strings.TrimSpace(z)); z != "" {
+			d.workZones = append(d.workZones, z)
+		}
+	}
+}
+
+// SetBusyCalendars sets the calendar entities that mark Cam as busy while
+// one of their events is on. Entities that aren't calendar.* are ignored.
+func (d *Detector) SetBusyCalendars(ids []string) {
+	d.busyCalendars = map[string]bool{}
+	for _, id := range ids {
+		id = strings.ToLower(strings.TrimSpace(id))
+		if strings.HasPrefix(id, "calendar.") {
+			d.busyCalendars[id] = true
+		}
+	}
+}
+
+// SetClock replaces time.Now, for tests.
+func (d *Detector) SetClock(now func() time.Time) { d.now = now }
+
 // Detect analyzes states and returns the current Pub status.
 func (d *Detector) Detect(states []homeassistant.EntityState) Status {
-	now := time.Now()
+	now := d.now()
 
 	var person *homeassistant.EntityState
 	zonesByID := make(map[string]homeassistant.EntityState)
+	busy := false
 
 	for i := range states {
 		st := &states[i]
+		id := strings.ToLower(st.EntityID)
 		if strings.EqualFold(st.EntityID, d.personEntity) {
 			person = st
-		} else if strings.HasPrefix(strings.ToLower(st.EntityID), "zone.") {
-			zonesByID[strings.ToLower(st.EntityID)] = *st
+		} else if strings.HasPrefix(id, "zone.") {
+			zonesByID[id] = *st
+		} else if d.busyCalendars[id] && calendarBusy(*st) {
+			busy = true
 		}
 	}
 
@@ -178,7 +227,7 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 	return Status{
 		AtPub:       false,
 		Headline:    "Cam's not at a pub. Weird.",
-		Subtext:     d.dynamicNotAtPubSubtext(trackedPubs),
+		Subtext:     d.dynamicNotAtPubSubtext(trackedPubs, d.context(now, *person, zonesByID, busy)),
 		TrackedPubs: trackedPubs,
 		CheckedAt:   now,
 	}
@@ -359,18 +408,59 @@ func (d *Detector) personAtZone(person, zone homeassistant.EntityState) bool {
 	return false
 }
 
-func (d *Detector) dynamicNotAtPubSubtext(trackedPubs []PubSummary) string {
-	quips := []string{
-		"Reports indicate sobriety. Highly irregular for Cam.",
-		"System diagnostics: Pint levels critically low. He is bound to drop in somewhere soon.",
-		"Must be between rounds. Check back soon if you fancy a drink with Cam.",
-		"No sign of him at the bar. The schooner glasses are getting restless.",
-		"Cam is currently off the radar. Probably fixing something that wasn't broken.",
-		"Every stool in town is unoccupied by Cam. For now.",
-		"Thirst levels rising steadily. Expect a sighting before last orders.",
-		"He's not at the pub, which means he's thinking about the pub.",
-		"Radar shows a Cam-shaped gap at the bar. Nature abhors a vacuum.",
-		"All quiet on the Brunswick front. Keep your phone handy.",
+// calendarBusy reports whether a calendar entity has a timed event on now.
+// It reads the on/off state and the all_day flag (an all-day event, like a
+// birthday, doesn't make Cam busy) and nothing else: an event's title,
+// description, place and people are never read.
+func calendarBusy(st homeassistant.EntityState) bool {
+	if !strings.EqualFold(st.State, "on") {
+		return false
+	}
+	allDay, _ := st.Attributes["all_day"].(bool)
+	return !allDay
+}
+
+// lineContext is what the "not at a pub" line can take into account.
+type lineContext struct {
+	now    time.Time
+	atWork bool
+	busy   bool
+}
+
+func (d *Detector) context(now time.Time, person homeassistant.EntityState, zones map[string]homeassistant.EntityState, busy bool) lineContext {
+	return lineContext{now: now, atWork: d.atWork(person, zones), busy: busy}
+}
+
+// atWork reports whether Cam is in one of the work zones.
+func (d *Detector) atWork(person homeassistant.EntityState, zones map[string]homeassistant.EntityState) bool {
+	if len(d.workZones) == 0 {
+		return false
+	}
+	pState := strings.ToLower(strings.TrimSpace(person.State))
+	for _, want := range d.workZones {
+		if pState == want || "zone."+pState == want {
+			return true
+		}
+		for id, z := range zones {
+			if id != want && "zone."+want != id && strings.ToLower(z.FriendlyName()) != want {
+				continue
+			}
+			if d.personAtZone(person, z) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (d *Detector) dynamicNotAtPubSubtext(trackedPubs []PubSummary, ctx lineContext) string {
+	quips, contextual := d.lines.pick(ctx.now, ctx.atWork, ctx.busy)
+	if contextual {
+		return quips[d.random.Intn(len(quips))]
+	}
+	if len(quips) == 0 {
+		// Every general line switched off: fall back to the built-in ones.
+		quips, _ = NewLineStore().pick(ctx.now, false, false)
 	}
 
 	count := len(trackedPubs)

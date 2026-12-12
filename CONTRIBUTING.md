@@ -50,8 +50,17 @@ In `internal/pub/detector.go`:
    - The pub's zone entity ID is inside `person.cam`'s `in_zones` attribute list, OR
    - `person.cam` is present in the pub zone's `persons` attribute list.
 3. If detected, venue coordinates and duration are packaged with map direction URLs.
-4. If not detected, status returns `AtPub = false`, displays `"Cam's not at a pub. Weird."`, dynamically renders the list of all currently tracked locals, and picks a dynamic quip referencing the actual venues.
+4. If not detected, status returns `AtPub = false`, displays `"Cam's not at a pub. Weird."`, dynamically renders the list of all currently tracked locals, and picks a line from the `pub_lines` table (see [docs/pub-lines.md](docs/pub-lines.md)).
 5. The locals board lists the pubs Cam visits most first. Each confirmed arrival is saved to `pub_visits`, a pub's count is the number of different days he was there, and `historicVisitDays` in `internal/handlers/visits.go` carries the days from before visits were recorded. The pub he's at is always pinned to the top.
+
+---
+
+## 🍺 Not-at-a-pub lines
+
+The line under "Cam's not at a pub. Weird." comes from the `pub_lines` table, not from code, and
+changes through a private API with no PR. How lines are picked, the contexts (Christmas, work,
+busy, Australia Day, Cup Day and the rest), the writing guidelines and the API are all in
+[docs/pub-lines.md](docs/pub-lines.md).
 
 ---
 
@@ -126,14 +135,9 @@ go test -v ./internal/pub
 4. Update `internal/pub/detector_test.go` to assert the link is generated.
 
 ### Adding New "Not At A Pub" Quips
-Open `internal/pub/detector.go` and add lines to the `quips` slice inside `randomNotAtPubSubtext()`:
-```go
-quips := []string{
-    "Checked the taps: all dry. Try again later.",
-    "Currently elsewhere in the universe. Probably Brunswick.",
-    // Add your new cheeky quip here!
-}
-```
+Add them through the lines API, not the code: see [docs/pub-lines.md](docs/pub-lines.md). The
+lines in `DefaultLines()` in `internal/pub/lines.go` only seed a new database and act as the last
+fallback.
 
 ### Frontend Styling
 - Styling is vanilla CSS. The public page uses `web/static/home.css`; the dashboard and login use `web/static/style.css`.

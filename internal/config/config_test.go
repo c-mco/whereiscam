@@ -148,3 +148,42 @@ func TestDashboardHost(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPubLineSettings(t *testing.T) {
+	t.Chdir(t.TempDir()) // no stray .env
+	t.Setenv("HASS_TOKEN", "test-token")
+	t.Setenv("PUB_LINES_TOKEN", "")
+	t.Setenv("WORK_ZONES", "")
+	t.Setenv("BUSY_CALENDARS", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PubLinesToken != "" {
+		t.Errorf("default PubLinesToken = %q", cfg.PubLinesToken)
+	}
+	if len(cfg.WorkZones) != 1 || cfg.WorkZones[0] != "zone.work" {
+		t.Errorf("default WorkZones = %q", cfg.WorkZones)
+	}
+	if len(cfg.BusyCalendars) != 0 {
+		t.Errorf("busy calendars should be off by default, got %q", cfg.BusyCalendars)
+	}
+
+	t.Setenv("PUB_LINES_TOKEN", "abc123")
+	t.Setenv("WORK_ZONES", "zone.origin, Origin")
+	t.Setenv("BUSY_CALENDARS", "calendar.cam_busy")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PubLinesToken != "abc123" {
+		t.Errorf("PubLinesToken = %q", cfg.PubLinesToken)
+	}
+	if len(cfg.WorkZones) != 2 || cfg.WorkZones[1] != "Origin" {
+		t.Errorf("WorkZones = %q", cfg.WorkZones)
+	}
+	if len(cfg.BusyCalendars) != 1 || cfg.BusyCalendars[0] != "calendar.cam_busy" {
+		t.Errorf("BusyCalendars = %q", cfg.BusyCalendars)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -50,6 +51,11 @@ func main() {
 	hassClient := homeassistant.NewClient(cfg.HassURL, cfg.HassToken, cfg.CacheTTL)
 	detector := pub.NewDetector(cfg.PersonEntity, cfg.PubZones, cfg.PubIconKeywords)
 	detector.SetMinDwellTime(cfg.MinDwellTime)
+	detector.SetWorkZones(cfg.WorkZones)
+	detector.SetBusyCalendars(cfg.BusyCalendars)
+	if len(cfg.BusyCalendars) > 0 {
+		log.Printf("Busy lines on: watching %s (on/off only)", strings.Join(cfg.BusyCalendars, ", "))
+	}
 
 	store, err := storage.Open(cfg.DBPath)
 	if err != nil {
@@ -92,6 +98,10 @@ func main() {
 	if cfg.AllowMockPreview {
 		log.Printf("Warning: ALLOW_MOCK_PREVIEW is on; anyone can render the ?mock=pub preview")
 	}
+	server.SetPubLinesToken(cfg.PubLinesToken)
+	if cfg.PubLinesToken != "" && !prerelease {
+		log.Printf("Pub lines API on at /api/lines")
+	}
 	server.SetInvites(handlers.InviteSettings{
 		NotifyService: cfg.InviteNotifyService,
 		DashboardURL:  cfg.DashboardURL,
@@ -112,6 +122,11 @@ func main() {
 	// Pre-release never runs it.
 	pollCtx, stopPolling := context.WithCancel(context.Background())
 	defer stopPolling()
+
+	// The "not at a pub" lines live in the database. Every copy re-reads
+	// them each minute, so a change made through another copy (two share
+	// the database during a deploy) shows up here too.
+	go server.RunPubLinesReload(pollCtx, time.Minute)
 	if !prerelease {
 		elector := leader.New(cfg.LeaderLockPath, 2*time.Second)
 		server.SetLeaderCheck(elector.Leading)

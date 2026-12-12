@@ -15,6 +15,9 @@ import (
 var prereleaseKeepTables = map[string]bool{
 	"pub_visits":   true, // the locals board order
 	"app_settings": true, // trimmed to prereleaseKeepSettings below
+	// The not-at-a-pub lines: nobody's details, the same page as production,
+	// and the table refuses DELETE anyway.
+	"pub_lines": true,
 }
 
 // prereleaseKeepSettings are the app_settings keys pre-release keeps (the

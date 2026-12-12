@@ -56,6 +56,16 @@ type Config struct {
 	// AllowMockPreview lets anyone see the ?mock=pub preview. For local
 	// development; production leaves it off.
 	AllowMockPreview bool
+	// PubLinesToken is the bearer token for the private /api/lines
+	// endpoints (PUB_LINES_TOKEN). Empty, or under 32 characters, keeps them
+	// off.
+	PubLinesToken string
+	// WorkZones are Home Assistant zones (entity IDs or names) where Cam
+	// is at work, for the work lines (WORK_ZONES).
+	WorkZones []string
+	// BusyCalendars are Home Assistant calendar entities; while one has an
+	// event on, the busy lines show (BUSY_CALENDARS). Only on/off is read.
+	BusyCalendars []string
 }
 
 // Roles a copy of the app can run as (WHEREIS_ROLE).
@@ -91,6 +101,10 @@ func Load() (*Config, error) {
 		InviteNotifyService: getEnv("INVITE_NOTIFY_SERVICE", ""),
 		ProxyAuthSecret:     getEnv("PROXY_AUTH_SECRET", ""),
 		AllowMockPreview:    getEnv("ALLOW_MOCK_PREVIEW", "") == "1",
+
+		PubLinesToken: getEnv("PUB_LINES_TOKEN", ""),
+		WorkZones:     splitAndTrim(getEnv("WORK_ZONES", "zone.work"), ","),
+		BusyCalendars: splitAndTrim(getEnv("BUSY_CALENDARS", ""), ","),
 	}
 	cfg.DashboardURL = strings.TrimRight(getEnv("DASHBOARD_URL", cfg.BaseURL), "/")
 	cfg.Role = strings.ToLower(strings.TrimSpace(getEnv("WHEREIS_ROLE", RoleProduction)))
