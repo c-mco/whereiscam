@@ -11,6 +11,13 @@
   const openBtn = document.getElementById("invite-open");
   const blurb = document.getElementById("invite-blurb");
   const form = document.getElementById("invite-form");
+  // "That's your two shouts this hour": shown in place of the button until
+  // the sender gets an invite back. The server renders it on page load; a
+  // sender who uses their last invite here learns the time from the reply.
+  const limitEl = document.getElementById("invite-limit");
+  const limitIn = limitEl && limitEl.querySelector(".invite-limit-in");
+  const OUT_KEY = "whereiscam.inviteOutUntil";
+  let limitTimer = null;
   const result = document.getElementById("invite-result");
   const resultMsg = result.querySelector(".invite-result-msg");
   const replyEl = result.querySelector(".invite-reply");
@@ -143,6 +150,33 @@
     if (form) form.hidden = true;
     if (openBtn) openBtn.hidden = true;
     if (blurb) blurb.hidden = true;
+    if (limitEl) limitEl.hidden = true;
+    if (limitTimer) { clearTimeout(limitTimer); limitTimer = null; }
+  }
+
+  function outUntil() {
+    let until = limitEl ? Number(limitEl.dataset.until || 0) : 0;
+    try { until = Math.max(until, Number(localStorage.getItem(OUT_KEY) || 0)); } catch (e) { /* private mode */ }
+    return until;
+  }
+
+  // The resting state: the invite button, or the out-of-shouts line while the
+  // sender waits for an invite back.
+  function showStart() {
+    if (limitTimer) clearTimeout(limitTimer);
+    limitTimer = null;
+    const left = outUntil() - Date.now();
+    const out = !!limitEl && left > 0;
+    if (limitEl) limitEl.hidden = !out;
+    if (openBtn) openBtn.hidden = out;
+    if (blurb) blurb.hidden = out;
+    if (out) {
+      const mins = Math.ceil(left / 60000);
+      if (limitIn) limitIn.textContent = mins <= 1 ? "a minute" : mins + " minutes";
+      limitTimer = setTimeout(showStart, Math.min(left, 60000) + 500);
+    } else {
+      try { localStorage.removeItem(OUT_KEY); } catch (e) { /* private mode */ }
+    }
   }
 
   function resetAll() {
@@ -151,9 +185,8 @@
     showNotify("");
     dropInviteOnly();
     result.hidden = true;
-    if (openBtn) openBtn.hidden = false;
-    if (blurb) blurb.hidden = false;
     if (form) { form.reset(); syncElsewhere(); }
+    showStart();
   }
 
   function stopPolling() {
@@ -230,6 +263,8 @@
         showError(data.error || "That didn't send. Try again in a minute.");
         return;
       }
+      const backAt = data.shouts_back_at ? Date.parse(data.shouts_back_at) : 0;
+      if (backAt) { try { localStorage.setItem(OUT_KEY, String(backAt)); } catch (e2) { /* private mode */ } }
       const waiting = " His answer will show up right here.";
       if (data.token) {
         save({ token: data.token, msg: data.message + waiting });
@@ -261,5 +296,7 @@
   if (s && s.token) {
     showResult(s.msg || "Invite sent. Waiting on Cam...", "");
     startPolling();
+  } else {
+    showStart();
   }
 })();

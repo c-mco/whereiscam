@@ -5,11 +5,12 @@
               {{if .Invite.Enabled}}{{if .Invite.BookedOut}}
                 <p class="invite-booked">Cam's booked out with invites for today. Try again tomorrow.</p>
               {{else}}
-                <button type="button" id="invite-open" class="btn {{if eq .Invite.Kind "lure"}}btn-invite-lure{{else}}btn-hero{{end}} btn-invite" aria-expanded="false" aria-controls="invite-form" aria-describedby="invite-blurb">
+                <p class="invite-booked" id="invite-limit"{{if .Invite.OutOfShouts}} data-until="{{.Invite.ShoutsBackAt.UnixMilli}}"{{else}} hidden{{end}}>That's your two shouts this hour. Give Cam a chance to answer, then try again in <span class="invite-limit-in">{{if .Invite.OutOfShouts}}{{.Invite.ShoutsBackIn}}{{end}}</span>.</p>
+                <button type="button" id="invite-open"{{if .Invite.OutOfShouts}} hidden{{end}} class="btn {{if eq .Invite.Kind "lure"}}btn-invite-lure{{else}}btn-hero{{end}} btn-invite" aria-expanded="false" aria-controls="invite-form" aria-describedby="invite-blurb">
                   <svg width="22" height="22" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
                   <span>{{if eq .Invite.Kind "lure"}}Lure Cam to another pub{{else}}Invite Cam to the pub{{end}}</span>
                 </button>
-                <div class="hero-hint invite-blurb" id="invite-blurb">{{if eq .Invite.Kind "lure"}}Got a better spot? Send him an invite and see if he moves.{{else}}His phone buzzes, and he'll answer right here.{{end}}</div>
+                <div class="hero-hint invite-blurb" id="invite-blurb"{{if .Invite.OutOfShouts}} hidden{{end}}>{{if eq .Invite.Kind "lure"}}Got a better spot? Send him an invite and see if he moves.{{else}}His phone buzzes, and he'll answer right here.{{end}}</div>
 
               <form id="invite-form" class="invite-form" hidden novalidate>
                 <label class="invite-field">
