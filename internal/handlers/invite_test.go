@@ -619,3 +619,52 @@ func TestShoutsBackIn(t *testing.T) {
 		}
 	}
 }
+
+// On stewart every visitor reaches the app from the Docker gateway. One
+// visitor using up their invites mustn't lock everyone else out.
+func TestInviteLimitIsPerVisitorBehindDocker(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	send := func(cf string) int {
+		raw, _ := json.Marshal(basicInvite())
+		req := httptest.NewRequest(http.MethodPost, "/api/invite", strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "172.18.0.1:5555"
+		if cf != "" {
+			req.Header.Set("CF-Connecting-IP", cf)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	page := func(cf string) string {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = "172.18.0.1:5555"
+		if cf != "" {
+			req.Header.Set("CF-Connecting-IP", cf)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+
+	for i := 0; i < maxInvitesPerIPPerHour; i++ {
+		if code := send("203.0.113.9"); code != http.StatusOK {
+			t.Fatalf("invite %d: %d", i, code)
+		}
+	}
+	if code := send("203.0.113.9"); code != http.StatusTooManyRequests {
+		t.Errorf("the same visitor's third invite should be refused, got %d", code)
+	}
+	if !strings.Contains(page("203.0.113.9"), "data-until=") {
+		t.Error("that visitor should see the out-of-shouts line")
+	}
+	if strings.Contains(page("198.51.100.20"), "data-until=") {
+		t.Error("another visitor coming through the same proxy should still get the button")
+	}
+	if code := send("198.51.100.20"); code != http.StatusOK {
+		t.Errorf("another visitor should be able to invite, got %d", code)
+	}
+	if strings.Contains(page(""), "data-until=") {
+		t.Error("someone on the home wifi (no Cloudflare header) has their own count")
+	}
+}

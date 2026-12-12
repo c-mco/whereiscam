@@ -14,6 +14,7 @@ import (
 	"log"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -119,6 +120,23 @@ func shoutsBackIn(at, now time.Time) string {
 	return fmt.Sprintf("%d minutes", mins)
 }
 
+// inviteSender is the address the per-sender invite limit counts against.
+// On stewart the app sits behind nginx in Docker, so the proxy-aware ClientIP
+// comes back as the Docker gateway (172.18.0.1) for every visitor, and they'd
+// all share one count. When that happens and Cloudflare has told us who the
+// visitor is, use that instead. The header can be faked by anyone who reaches
+// nginx without going through Cloudflare, which would only dodge this limit;
+// the daily cap still holds.
+func (s *Server) inviteSender(r *http.Request) string {
+	ip := s.trustedProxies.ClientIP(r)
+	if parsed := net.ParseIP(ip); parsed != nil && (parsed.IsPrivate() || parsed.IsLoopback()) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(cf) != nil {
+			return cf
+		}
+	}
+	return ip
+}
+
 // shoutsBackAt says when the sender at ip gets an invite back, or the zero
 // time if they still have one this hour.
 func (s *Server) shoutsBackAt(ip string, now time.Time) time.Time {
@@ -186,7 +204,7 @@ func (s *Server) inviteViewFor(r *http.Request, status pub.Status) inviteView {
 	}
 	now := s.now()
 	day, _ := s.store.CountInvitesSince(now.Add(-24*time.Hour), "")
-	backAt := s.shoutsBackAt(s.trustedProxies.ClientIP(r), now)
+	backAt := s.shoutsBackAt(s.inviteSender(r), now)
 	backIn := ""
 	if !backAt.IsZero() {
 		backIn = shoutsBackIn(backAt, now)
@@ -322,7 +340,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, sentAnyway)
 		return
 	}
-	ip := s.trustedProxies.ClientIP(r)
+	ip := s.inviteSender(r)
 	if s.store.InviteIPBlocked(ip) {
 		writeJSON(w, http.StatusOK, sentAnyway)
 		return
