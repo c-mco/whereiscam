@@ -8,9 +8,11 @@ file is the one-time setup for zero-downtime deploys and pr.whereis.cam.
 | launchd job | port | what |
 |---|---|---|
 | `me.whereis.cam` | 8092 | production (whereis.cam, whereis.itspartyti.me) |
-| `me.whereis.cam.standin` | 8093 | stopped, except during a deploy: serves production while 8092 restarts |
+| `me.whereis.cam.standin` | 8097 | stopped, except during a deploy: serves production while 8092 restarts |
 | `me.whereis.cam.prerelease` | 8094 | pr.whereis.cam: the next build, its own scrubbed DB, sends nothing |
 | `me.whereis.cam.deploy` | | runs `scripts/deploy.sh` every minute |
+
+Ports on stewart are listed in `~/stewart/SERVICES.md`; 8093 is micf's, so the stand-in uses 8097.
 
 ## One-time setup
 
@@ -46,7 +48,7 @@ sends). The stand-in covers the restart:
 ```bash
 cp bin/whereiscam bin/whereiscam-standin
 launchctl kickstart gui/$(id -u)/me.whereis.cam.standin
-sleep 5 && curl -fsS http://127.0.0.1:8093/health && echo
+sleep 5 && curl -fsS http://127.0.0.1:8097/health && echo
 cp deploy/me.whereis.cam.plist ~/Library/LaunchAgents/
 launchctl bootout gui/$(id -u)/me.whereis.cam
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.whereis.cam.plist

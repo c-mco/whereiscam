@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  The stand-in copy of whereis.cam on :8093. It's stopped almost all the time. During a deploy,
-  scripts/deploy.sh starts it on the new build, so nginx (which lists :8093 as the backup
+  The stand-in copy of whereis.cam on :8097. It's stopped almost all the time. During a deploy,
+  scripts/deploy.sh starts it on the new build, so nginx (which lists :8097 as the backup
   upstream) has somewhere to send visitors while the main copy on :8092 restarts. Same
   database and .env as the main copy; only one of the two runs alerts at a time (data/leader.lock).
 
@@ -27,7 +27,7 @@
   <key>EnvironmentVariables</key>
   <dict>
     <key>PORT</key>
-    <string>8093</string>
+    <string>8097</string>
   </dict>
 
   <key>RunAtLoad</key>
