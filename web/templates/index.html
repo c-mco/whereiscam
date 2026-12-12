@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>{{if .AtPub}}Cam is at {{ .Pub.Name }}! - whereis.cam{{else}}Where's Cam? - whereis.cam{{end}}</title>
+  <title>{{if .Build.Prerelease}}[Pre-release] {{end}}{{if .AtPub}}Cam is at {{ .Pub.Name }}! - whereis.cam{{else}}Where's Cam? - whereis.cam{{end}}</title>
   <meta name="description" content="{{if .AtPub}}Cam is having a pint at {{ .Pub.Name }}. Come pull up a stool and join him!{{else}}Check which pub Cam is at right now so you can join him for a drink.{{end}}">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  {{if .Build.Prerelease}}<meta name="robots" content="noindex, nofollow">{{end}}
 
   <!-- Link previews when the page is shared in a chat -->
   <meta property="og:type" content="website">
@@ -93,6 +94,13 @@
 
   <!-- Faint print grain over the whole page -->
   <div class="grain-overlay" aria-hidden="true"></div>
+
+  {{if .Build.Prerelease}}
+  <div class="prerelease-banner" role="note">
+    <span class="prerelease-tag">Pre-release</span>
+    <span>Build {{.Build.ShortVersion}}. Alerts and sign-ups are off here. <a href="https://whereis.cam/">The real one</a></span>
+  </div>
+  {{end}}
 
   <main class="saloon-container" id="status-card">
     <section class="panel hero on-dark" aria-labelledby="hero-title">
@@ -758,7 +766,13 @@
       </section>
 {{end}}{{end}}
 
-{{define "index-alerts"}}
+{{define "index-alerts"}}{{if .Build.Prerelease}}
+      <section class="panel alert-signup-section" aria-labelledby="alerts-title">
+        <div class="kicker"><span class="ring-dot" aria-hidden="true"></span><span>Pub radar alerts</span></div>
+        <h2 class="panel-title alert-header" id="alerts-title">Alerts are off on pre-release</h2>
+        <p class="alert-subtext">This copy never sends anything. Sign up on <a href="https://whereis.cam/">whereis.cam</a>.</p>
+      </section>
+{{else}}
       <!-- Pub radar alerts: this device first, email as the fallback -->
       <section class="panel alert-signup-section" aria-labelledby="alerts-title">
         <div class="kicker"><span class="ring-dot" aria-hidden="true"></span><span>Pub radar alerts</span></div>
@@ -792,4 +806,4 @@
           <button type="button" class="btn-sub-reset" onclick="resetSubscribeForm()">Add another email</button>
         </div>
       </section>
-{{end}}
+{{end}}{{end}}

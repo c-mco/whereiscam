@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +41,20 @@ type Config struct {
 	// DashboardURL is where Cam opens the dashboard (it may sit behind
 	// Authelia on another host). Invite notifications link to it.
 	DashboardURL string
+	// Role is "production" (default) or "prerelease" (pr.whereis.cam: its
+	// own database, sends nothing, banner, hidden from search engines).
+	Role string
+	// LeaderLockPath is the lock file that picks which copy runs the
+	// background work when two production copies share the database during
+	// a deploy. Defaults to leader.lock next to the database.
+	LeaderLockPath string
 }
+
+// Roles a copy of the app can run as (WHEREIS_ROLE).
+const (
+	RoleProduction = "production"
+	RolePrerelease = "prerelease"
+)
 
 // Load reads configuration from environment variables, optionally loading from
 // .env or other env files first.
@@ -69,6 +83,8 @@ func Load() (*Config, error) {
 		InviteNotifyService: getEnv("INVITE_NOTIFY_SERVICE", ""),
 	}
 	cfg.DashboardURL = strings.TrimRight(getEnv("DASHBOARD_URL", cfg.BaseURL), "/")
+	cfg.Role = strings.ToLower(strings.TrimSpace(getEnv("WHEREIS_ROLE", RoleProduction)))
+	cfg.LeaderLockPath = getEnv("LEADER_LOCK", filepath.Join(filepath.Dir(cfg.DBPath), "leader.lock"))
 
 	if ttlStr := os.Getenv("CACHE_TTL_SECONDS"); ttlStr != "" {
 		if ttlSec, err := strconv.Atoi(strings.TrimSpace(ttlStr)); err == nil && ttlSec >= 0 {
@@ -90,6 +106,16 @@ func Load() (*Config, error) {
 
 	// Clean trailing slash from HassURL
 	cfg.HassURL = strings.TrimRight(cfg.HassURL, "/")
+
+	switch cfg.Role {
+	case RoleProduction:
+	case RolePrerelease:
+		if err := checkPrereleaseDB(cfg.DBPath); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("WHEREIS_ROLE must be %q or %q, not %q", RoleProduction, RolePrerelease, cfg.Role)
+	}
 
 	if cfg.HassToken == "" {
 		return nil, fmt.Errorf("HASS_TOKEN is required. Set it in .env or via environment variables")
@@ -156,4 +182,55 @@ func splitAndTrim(s, sep string) []string {
 		}
 	}
 	return result
+}
+
+// productionDBPath is where production keeps its database (DB_PATH's
+// default).
+const productionDBPath = "data/whereiscam.db"
+
+// checkPrereleaseDB refuses a pre-release copy that would open production's
+// database: it must name its own with DB_PATH. It checks the default path and
+// any DB_PATH in .env (which production reads).
+func checkPrereleaseDB(dbPath string) error {
+	if os.Getenv("DB_PATH") == "" {
+		return fmt.Errorf("WHEREIS_ROLE=prerelease needs its own DB_PATH, so it can't touch production's database")
+	}
+	prod := []string{productionDBPath}
+	if v, ok := readEnvFileValue(".env", "DB_PATH"); ok && v != "" {
+		prod = append(prod, v)
+	}
+	mine, err := filepath.Abs(dbPath)
+	if err != nil {
+		return err
+	}
+	for _, p := range prod {
+		if abs, err := filepath.Abs(p); err == nil && filepath.Clean(abs) == filepath.Clean(mine) {
+			return fmt.Errorf("WHEREIS_ROLE=prerelease must not use production's database (%s)", p)
+		}
+	}
+	return nil
+}
+
+// readEnvFileValue reads one key from a KEY=VALUE file without touching the
+// process environment.
+func readEnvFileValue(path, key string) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.HasPrefix(line, "#") || strings.TrimSpace(k) != key {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		return v, true
+	}
+	return "", false
 }

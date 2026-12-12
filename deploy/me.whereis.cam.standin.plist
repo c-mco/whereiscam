@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The stand-in copy of whereis.cam on :8093. It's stopped almost all the time. During a deploy,
+  scripts/deploy.sh starts it on the new build, so nginx (which lists :8093 as the backup
+  upstream) has somewhere to send visitors while the main copy on :8092 restarts. Same
+  database and .env as the main copy; only one of the two runs alerts at a time (data/leader.lock).
+
+  Install on stewart (it won't start until a deploy needs it):
+    cp deploy/me.whereis.cam.standin.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.whereis.cam.standin.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>me.whereis.cam.standin</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/cam/whereis.cam/bin/whereiscam-standin</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/cam/whereis.cam</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PORT</key>
+    <string>8093</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <false/>
+
+  <key>ExitTimeOut</key>
+  <integer>20</integer>
+
+  <key>StandardOutPath</key>
+  <string>/Users/cam/whereis.cam/logs/standin.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/cam/whereis.cam/logs/standin.err.log</string>
+</dict>
+</plist>
