@@ -10,7 +10,7 @@
 #      run the new build's migrations on that copy, start pr.whereis.cam on the new build and
 #      check it answers (skipped if the pre-release job isn't installed)
 #   4. promote to production (now, after DEPLOY_SOAK_MINUTES, or on --promote):
-#      back up the DB and binary -> start the stand-in copy on :8093 on the new build -> once it's
+#      back up the DB and binary -> start the stand-in copy on :8097 on the new build -> once it's
 #      healthy, stop the main copy on :8092 (nginx sends requests to the stand-in meanwhile) ->
 #      launchd starts :8092 on the new build -> once it's healthy, give nginx a few seconds to go
 #      back to it -> stop the stand-in. If the new :8092 doesn't come up, the old binary goes back
@@ -51,7 +51,7 @@
 #   DEPLOY_STANDIN_LABEL  default me.whereis.cam.standin
 #   DEPLOY_PR_LABEL       default me.whereis.cam.prerelease
 #   DEPLOY_HEALTH_URL     main copy (default http://127.0.0.1:8092/health)
-#   DEPLOY_STANDIN_URL    default http://127.0.0.1:8093/health
+#   DEPLOY_STANDIN_URL    default http://127.0.0.1:8097/health
 #   DEPLOY_PR_URL         default http://127.0.0.1:8094/health
 #   DEPLOY_NGINX_SETTLE   seconds to keep the stand-in up after :8092 is back (default 8; must be
 #                         longer than fail_timeout in nginx's whereis_cam upstream)
@@ -82,7 +82,7 @@ main() {
   standin_label="${DEPLOY_STANDIN_LABEL:-me.whereis.cam.standin}"
   pr_label="${DEPLOY_PR_LABEL:-me.whereis.cam.prerelease}"
   health_url="${DEPLOY_HEALTH_URL:-http://127.0.0.1:8092/health}"
-  standin_url="${DEPLOY_STANDIN_URL:-http://127.0.0.1:8093/health}"
+  standin_url="${DEPLOY_STANDIN_URL:-http://127.0.0.1:8097/health}"
   pr_url="${DEPLOY_PR_URL:-http://127.0.0.1:8094/health}"
   settle="${DEPLOY_NGINX_SETTLE:-8}"
   keep="${DEPLOY_KEEP:-5}"
@@ -493,7 +493,7 @@ swap_binary() {
 
   # The new build didn't come up on :8092. The stand-in (if any) is still serving.
   local standin_note="whereis.cam is probably down."
-  [ "$zero" = 1 ] && standin_note="The stand-in on :8093 is still serving $(short "$new_version")."
+  [ "$zero" = 1 ] && standin_note="The stand-in on :8097 is still serving $(short "$new_version")."
   if [ -f "$running_copy" ]; then
     log "the new build didn't pass the health check on the main copy; putting $(short "$prev_version") back"
     mv -f "$running_copy" "$bin"

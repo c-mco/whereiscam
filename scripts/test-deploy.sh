@@ -108,7 +108,7 @@ touch "$T/alerts.log"
 python3 -I - "$src/deploy" "$T/launchd/jobs" "$app" "$port_main" "$port_standin" "$port_pr" <<'EOF'
 import json, os, plistlib, sys
 src, out, app, pmain, pstandin, ppr = sys.argv[1:]
-ports = {"8092": pmain, "8093": pstandin, "8094": ppr}
+ports = {"8092": pmain, "8097": pstandin, "8094": ppr}
 def fix(s):
     return s.replace("/Users/cam/whereis.cam", app)
 for name in ["me.whereis.cam", "me.whereis.cam.standin", "me.whereis.cam.prerelease"]:
@@ -134,7 +134,7 @@ pids+=($!)
 
 # nginx: the upstream block and retry settings from the real config, on 127.0.0.1.
 upstream="$(awk '/^upstream whereis_cam \{/,/^\}/' "$src/deploy/nginx/whereis.cam.conf" \
-  | sed -e "s/host.docker.internal:8092/127.0.0.1:$port_main/" -e "s/host.docker.internal:8093/127.0.0.1:$port_standin/")"
+  | sed -e "s/host.docker.internal:8092/127.0.0.1:$port_main/" -e "s/host.docker.internal:8097/127.0.0.1:$port_standin/")"
 retries="$(awk '/server_name whereis.cam;/{f=1} f && /proxy_(connect_timeout|next_upstream)/{print} f && /^}/{exit}' \
   "$src/deploy/nginx/whereis.cam.conf")"
 [ -n "$upstream" ] && [ -n "$retries" ] || { echo "can't read deploy/nginx/whereis.cam.conf" >&2; exit 1; }
