@@ -29,13 +29,20 @@ import (
 )
 
 const (
-	maxInvitesPerIPPerHour = 2
-	maxInvitesPerDay       = 10
-	inviteRetention        = 7 * 24 * time.Hour
-	maxInviteNameLen       = 40
-	maxInviteNoteLen       = 140
-	maxInvitePubLen        = 60
-	inviteNotifyTimeout    = 8 * time.Second
+	// maxInvitesPerDay caps invites from everyone together, per Melbourne
+	// calendar day. Once it's reached the button turns into a "booked out"
+	// line until midnight. There's no per-IP limit: behind nginx in Docker,
+	// everyone on the home network shares one address.
+	maxInvitesPerDay    = 10
+	inviteRetention     = 7 * 24 * time.Hour
+	maxInviteNameLen    = 40
+	maxInviteNoteLen    = 140
+	maxInvitePubLen     = 60
+	inviteNotifyTimeout = 8 * time.Second
+
+	// inviteCookie holds the token of the last invite this browser sent, so
+	// one browser can't send another while its first is still waiting.
+	inviteCookie = "whereiscam_invite"
 
 	inviteKindInvite = "invite" // Cam's not at a pub
 	inviteKindLure   = "lure"   // Cam's at a pub, come to another one
@@ -141,7 +148,7 @@ func (s *Server) inviteViewFor(status pub.Status) inviteView {
 	if !ok {
 		return inviteView{}
 	}
-	day, _ := s.store.CountInvitesSince(s.now().Add(-24*time.Hour), "")
+	day, _ := s.store.CountInvitesSince(inviteDayStart(s.now()), "")
 	return inviteView{
 		Enabled:   true,
 		Kind:      kind,
@@ -340,16 +347,15 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.PruneInvites(now.Add(-inviteRetention)); err != nil {
 		log.Printf("invite pruning failed: %v", err)
 	}
-	day, _ := s.store.CountInvitesSince(now.Add(-24*time.Hour), "")
+	day, _ := s.store.CountInvitesSince(inviteDayStart(now), "")
 	if day >= maxInvitesPerDay {
 		s.inviteMu.Unlock()
 		jsonError(w, http.StatusTooManyRequests, "Cam's booked out for today. Try again tomorrow.")
 		return
 	}
-	mine, _ := s.store.CountInvitesSince(now.Add(-time.Hour), ip)
-	if mine >= maxInvitesPerIPPerHour {
+	if s.browserHasWaitingInvite(r, now) {
 		s.inviteMu.Unlock()
-		jsonError(w, http.StatusTooManyRequests, "You've shouted twice this hour already. Give Cam a chance to answer.")
+		jsonError(w, http.StatusTooManyRequests, "You've already shouted Cam one. Wait for his answer first.")
 		return
 	}
 	inv.CreatedAt = now
@@ -360,6 +366,14 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "Couldn't save that. Try again in a minute.")
 		return
 	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     inviteCookie,
+		Value:    inv.Token,
+		Path:     "/api/invite",
+		MaxAge:   24 * 60 * 60,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
 
 	notified := s.notifyCamOfInvite(r.Context(), inv, s.publicPub(r))
 	msg := "Sent! Cam's phone just buzzed."
@@ -372,6 +386,28 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		"notified": notified,
 		"message":  msg,
 	})
+}
+
+// inviteDayStart is midnight in Melbourne on the day of now: the daily invite
+// cap counts from here.
+func inviteDayStart(now time.Time) time.Time {
+	local := now.In(visitZone)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, visitZone)
+}
+
+// browserHasWaitingInvite reports whether this browser sent an invite today
+// that Cam hasn't answered yet. It's a light limit: clearing cookies gets
+// round it, and the daily cap is the backstop.
+func (s *Server) browserHasWaitingInvite(r *http.Request, now time.Time) bool {
+	c, err := r.Cookie(inviteCookie)
+	if err != nil || c.Value == "" {
+		return false
+	}
+	inv, err := s.store.InviteByToken(c.Value)
+	if err != nil {
+		return false
+	}
+	return !inv.Replied() && !inv.CreatedAt.Before(inviteDayStart(now))
 }
 
 func inviteWhen(when string) string {

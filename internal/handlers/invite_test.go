@@ -229,27 +229,83 @@ func TestInviteComeToMeOnlyWhenSiteShowsPub(t *testing.T) {
 
 func TestInviteLimits(t *testing.T) {
 	srv, _ := inviteServer(t, "home", []string{"zone.home"})
-	for i := 0; i < maxInvitesPerIPPerHour; i++ {
-		if rec, out := postInvite(t, srv, "203.0.113.5", basicInvite()); rec.Code != http.StatusOK {
-			t.Fatalf("invite %d: %d %v", i, rec.Code, out)
-		}
-	}
-	if rec, _ := postInvite(t, srv, "203.0.113.5", basicInvite()); rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected the per-person limit, got %d", rec.Code)
-	}
-
-	for i := 0; i < maxInvitesPerDay-maxInvitesPerIPPerHour; i++ {
-		ip := "198.51.100." + itoa(int64(i+1))
-		if rec, out := postInvite(t, srv, ip, basicInvite()); rec.Code != http.StatusOK {
-			t.Fatalf("invite from %s: %d %v", ip, rec.Code, out)
+	// Everyone at home reaches the app from the same Docker address, so the
+	// same IP must be able to send more than a couple.
+	for i := 0; i < maxInvitesPerDay; i++ {
+		if rec, out := postInvite(t, srv, "172.18.0.1", basicInvite()); rec.Code != http.StatusOK {
+			t.Fatalf("invite %d from the shared address: %d %v", i, rec.Code, out)
 		}
 	}
 	rec, out := postInvite(t, srv, "198.51.100.200", basicInvite())
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(out["error"].(string), "booked out") {
 		t.Fatalf("expected the daily limit, got %d %v", rec.Code, out)
 	}
-	if !strings.Contains(get(t, srv, "/").Body.String(), "booked out") {
+	page := get(t, srv, "/").Body.String()
+	if !strings.Contains(page, "booked out") {
 		t.Error("the page should say Cam's booked out")
+	}
+	if strings.Contains(heroOf(t, page), `id="invite-open"`) {
+		t.Error("the invite button should be gone once Cam's booked out")
+	}
+}
+
+func TestInviteCapResetsAtMelbourneMidnight(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	// 11:30pm Melbourne on 12 Dec 2026 (AEDT, UTC+11).
+	late := time.Date(2026, 12, 12, 12, 30, 0, 0, time.UTC)
+	srv.now = func() time.Time { return late }
+	for i := 0; i < maxInvitesPerDay; i++ {
+		if rec, out := postInvite(t, srv, "", basicInvite()); rec.Code != http.StatusOK {
+			t.Fatalf("invite %d: %d %v", i, rec.Code, out)
+		}
+	}
+	if rec, _ := postInvite(t, srv, "", basicInvite()); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected the cap at 11:30pm, got %d", rec.Code)
+	}
+	// 45 minutes later it's a new day in Melbourne, though still the same UTC date.
+	srv.now = func() time.Time { return late.Add(45 * time.Minute) }
+	if rec, out := postInvite(t, srv, "", basicInvite()); rec.Code != http.StatusOK {
+		t.Fatalf("the cap should reset at Melbourne midnight: %d %v", rec.Code, out)
+	}
+}
+
+func TestOneWaitingInvitePerBrowser(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	rec, out := postInvite(t, srv, "", basicInvite())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first invite: %d %v", rec.Code, out)
+	}
+	var cookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == inviteCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil || cookie.Value != out["token"] || !cookie.HttpOnly {
+		t.Fatalf("expected an HttpOnly invite cookie holding the token, got %+v", cookie)
+	}
+
+	send := func() (*httptest.ResponseRecorder, map[string]interface{}) {
+		raw, _ := json.Marshal(basicInvite())
+		req := httptest.NewRequest(http.MethodPost, "/api/invite", strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		var o map[string]interface{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &o)
+		return rec, o
+	}
+	if rec, o := send(); rec.Code != http.StatusTooManyRequests || !strings.Contains(o["error"].(string), "Wait for his answer") {
+		t.Fatalf("a second invite while the first waits: %d %v", rec.Code, o)
+	}
+
+	inv, _ := srv.store.InviteByToken(cookie.Value)
+	if rec, _ := adminPost(t, srv, "/dashboard/invites/"+strconv.FormatInt(inv.ID, 10)+"/reply", `{"reply":"no"}`); rec.Code != http.StatusOK {
+		t.Fatalf("reply: %d", rec.Code)
+	}
+	if rec, o := send(); rec.Code != http.StatusOK {
+		t.Fatalf("once Cam's answered, the same browser can shout again: %d %v", rec.Code, o)
 	}
 }
 
