@@ -148,3 +148,50 @@ func TestDashboardHost(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadPubLineSettings(t *testing.T) {
+	t.Chdir(t.TempDir()) // no stray .env
+	t.Setenv("HASS_TOKEN", "test-token")
+	t.Setenv("PUB_LINES_URL", "")
+	t.Setenv("WORK_ZONES", "")
+	t.Setenv("BUSY_CALENDARS", "")
+	t.Setenv("PUB_LINES_REFRESH_MINUTES", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PubLinesURL != "https://raw.githubusercontent.com/c-mco/whereiscam/publines/publines.txt" {
+		t.Errorf("default PubLinesURL = %q", cfg.PubLinesURL)
+	}
+	if cfg.PubLinesRefresh != 10*time.Minute {
+		t.Errorf("default PubLinesRefresh = %s", cfg.PubLinesRefresh)
+	}
+	if len(cfg.WorkZones) != 1 || cfg.WorkZones[0] != "zone.work" {
+		t.Errorf("default WorkZones = %q", cfg.WorkZones)
+	}
+	if len(cfg.BusyCalendars) != 0 {
+		t.Errorf("busy calendars should be off by default, got %q", cfg.BusyCalendars)
+	}
+
+	t.Setenv("PUB_LINES_URL", "OFF")
+	t.Setenv("WORK_ZONES", "zone.origin, Origin")
+	t.Setenv("BUSY_CALENDARS", "calendar.cam_busy")
+	t.Setenv("PUB_LINES_REFRESH_MINUTES", "30")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PubLinesURL != "" {
+		t.Errorf("PUB_LINES_URL=off left %q", cfg.PubLinesURL)
+	}
+	if cfg.PubLinesRefresh != 30*time.Minute {
+		t.Errorf("PubLinesRefresh = %s", cfg.PubLinesRefresh)
+	}
+	if len(cfg.WorkZones) != 2 || cfg.WorkZones[1] != "Origin" {
+		t.Errorf("WorkZones = %q", cfg.WorkZones)
+	}
+	if len(cfg.BusyCalendars) != 1 || cfg.BusyCalendars[0] != "calendar.cam_busy" {
+		t.Errorf("BusyCalendars = %q", cfg.BusyCalendars)
+	}
+}

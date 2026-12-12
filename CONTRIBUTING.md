@@ -50,8 +50,60 @@ In `internal/pub/detector.go`:
    - The pub's zone entity ID is inside `person.cam`'s `in_zones` attribute list, OR
    - `person.cam` is present in the pub zone's `persons` attribute list.
 3. If detected, venue coordinates and duration are packaged with map direction URLs.
-4. If not detected, status returns `AtPub = false`, displays `"Cam's not at a pub. Weird."`, dynamically renders the list of all currently tracked locals, and picks a dynamic quip referencing the actual venues.
+4. If not detected, status returns `AtPub = false`, displays `"Cam's not at a pub. Weird."`, dynamically renders the list of all currently tracked locals, and picks a line from the lines file (see [Not-at-a-pub lines](#-not-at-a-pub-lines)).
 5. The locals board lists the pubs Cam visits most first. Each confirmed arrival is saved to `pub_visits`, a pub's count is the number of different days he was there, and `historicVisitDays` in `internal/handlers/visits.go` carries the days from before visits were recorded. The pub he's at is always pinned to the top.
+
+---
+
+## 🍺 Not-at-a-pub lines
+
+The line under "Cam's not at a pub. Weird." comes from `publines.txt` on the **`publines` branch**,
+not from code. Changing it needs no PR and no deploy: push to that branch and every running copy
+picks it up within about 10 minutes (`PUB_LINES_URL`, `internal/pub/linefeed.go`). The repo is
+public, so the app reads the file with no credentials; only people who can push here can change
+it. Until the file loads, or if a pushed file breaks the rules below, the app keeps the lines it
+already has (the built-in ones in `internal/pub/lines.go` after a restart) and logs why.
+
+Format: one line per line of text; blank lines and `#` comments are ignored.
+
+```text
+# everyday lines (at least 3), before any header or under [general]
+Reports indicate sobriety. Highly irregular for Cam.
+
+[work]        # Cam is in a WORK_ZONES zone in Home Assistant
+[busy]        # a BUSY_CALENDARS calendar has a timed event on now
+[christmas]   # 24 to 26 Dec, Melbourne time
+[new-year]    # 31 Dec and 1 Jan
+[dates 05-19]          # one day
+[dates 12-20..01-02]   # a run of days; may wrap past New Year
+```
+
+When any context section applies, the line comes from all the sections that apply, mixed;
+otherwise from the general lines (plus the ones that count the tracked locals). Lines are plain
+text, at most 160 characters, with no `<`, `>` or control characters; the file is at most 300
+lines and 64 KB.
+
+Changing the lines:
+
+```bash
+# from a checkout of main
+git fetch origin publines
+git worktree add -B publines ../publines origin/publines
+#   (first time ever: git worktree add --orphan -b publines ../publines
+#    && go run ./cmd/publines defaults > ../publines/publines.txt)
+$EDITOR ../publines/publines.txt
+go run ./cmd/publines check ../publines/publines.txt
+git -C ../publines add publines.txt
+git -C ../publines commit -m "Fresh not-at-a-pub lines" && git -C ../publines push origin publines
+```
+
+`go run ./cmd/publines check FILE` applies the app's own rules; `go run ./cmd/publines defaults`
+prints the built-in lines in this format. The `publines` branch holds only `publines.txt`, and
+pushes to it run no CI and deploy nothing.
+
+The busy lines only ever say Cam is busy. The app reads a calendar's on/off state and its
+`all_day` flag (all-day events don't count), never an event's title, description, place or
+people, so none of that can reach the page, the API, the database or the logs.
 
 ---
 

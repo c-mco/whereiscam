@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -50,6 +51,11 @@ func main() {
 	hassClient := homeassistant.NewClient(cfg.HassURL, cfg.HassToken, cfg.CacheTTL)
 	detector := pub.NewDetector(cfg.PersonEntity, cfg.PubZones, cfg.PubIconKeywords)
 	detector.SetMinDwellTime(cfg.MinDwellTime)
+	detector.SetWorkZones(cfg.WorkZones)
+	detector.SetBusyCalendars(cfg.BusyCalendars)
+	if len(cfg.BusyCalendars) > 0 {
+		log.Printf("Busy lines on: watching %s (on/off only)", strings.Join(cfg.BusyCalendars, ", "))
+	}
 
 	store, err := storage.Open(cfg.DBPath)
 	if err != nil {
@@ -112,6 +118,14 @@ func main() {
 	// Pre-release never runs it.
 	pollCtx, stopPolling := context.WithCancel(context.Background())
 	defer stopPolling()
+
+	// The "not at a pub" lines: every copy reads the lines file for itself,
+	// keeping the built-in lines until it can.
+	if cfg.PubLinesURL != "" {
+		go pub.NewLineFeed(cfg.PubLinesURL, detector.Lines(), cfg.PubLinesRefresh).Run(pollCtx)
+	} else {
+		log.Printf("Pub lines: PUB_LINES_URL is off; using the built-in lines")
+	}
 	if !prerelease {
 		elector := leader.New(cfg.LeaderLockPath, 2*time.Second)
 		server.SetLeaderCheck(elector.Leading)
