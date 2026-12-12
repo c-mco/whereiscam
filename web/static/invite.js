@@ -292,6 +292,12 @@
   if (notifyBtn) notifyBtn.addEventListener("click", turnOnNotify);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkReply(); });
 
+  // A fresh page load knows this sender's invites left better than an
+  // earlier visit's note does (they may have moved off the home wifi).
+  if (limitEl && !limitEl.dataset.until) {
+    try { localStorage.removeItem(OUT_KEY); } catch (e) { /* private mode */ }
+  }
+
   const s = saved();
   if (s && s.token) {
     showResult(s.msg || "Invite sent. Waiting on Cam...", "");
