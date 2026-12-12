@@ -1,8 +1,8 @@
-{{define "invite"}}{{if .Invite.Enabled}}
+{{define "invite"}}{{if .Invite.Configured}}
             <!-- Shout Cam a beer, in the hero (invite.go, invite.js, invite.css) -->
             <link rel="stylesheet" href="{{asset "invite.css"}}">
             <div class="invite-section hero-invite" data-kind="{{.Invite.Kind}}">
-              {{if .Invite.BookedOut}}
+              {{if .Invite.Enabled}}{{if .Invite.BookedOut}}
                 <p class="invite-booked">Cam's booked out with invites for today. Try again tomorrow.</p>
               {{else}}
                 <button type="button" id="invite-open" class="btn {{if eq .Invite.Kind "lure"}}btn-invite-lure{{else}}btn-hero{{end}} btn-invite" aria-expanded="false" aria-controls="invite-form" aria-describedby="invite-blurb">
@@ -49,7 +49,7 @@
                 <button type="submit" class="btn btn-hero btn-invite-send">Send the invite</button>
                 <p class="invite-fineprint">Cam gets your name, the pub and your note. Nothing else.</p>
               </form>
-              {{end}}
+              {{end}}{{end}}
 
               <div id="invite-result" class="invite-result" hidden aria-live="polite">
                 <p class="invite-result-msg"></p>

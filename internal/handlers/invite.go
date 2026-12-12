@@ -93,10 +93,14 @@ func parseInvitesTemplate(funcs template.FuncMap) (*template.Template, error) {
 // ── What the public page shows ──
 
 type inviteView struct {
-	Enabled   bool
-	Kind      string // inviteKindInvite or inviteKindLure
-	BookedOut bool
-	Pubs      []string
+	// Configured means invites are switched on at all. The answer card then
+	// renders even when the button is hidden (Home Assistant offline, cheeky
+	// mode), so someone already waiting still sees Cam's answer.
+	Configured bool
+	Enabled    bool
+	Kind       string // inviteKindInvite or inviteKindLure
+	BookedOut  bool
+	Pubs       []string
 }
 
 // indexView is what index.html renders. Embedding pub.Status keeps every
@@ -137,16 +141,20 @@ func invitePubs(status pub.Status, kind string) []string {
 }
 
 func (s *Server) inviteViewFor(status pub.Status) inviteView {
+	if !s.invitesEnabled() {
+		return inviteView{}
+	}
 	kind, ok := s.inviteMode(status)
 	if !ok {
-		return inviteView{}
+		return inviteView{Configured: true}
 	}
 	day, _ := s.store.CountInvitesSince(s.now().Add(-24*time.Hour), "")
 	return inviteView{
-		Enabled:   true,
-		Kind:      kind,
-		BookedOut: day >= maxInvitesPerDay,
-		Pubs:      invitePubs(status, kind),
+		Configured: true,
+		Enabled:    true,
+		Kind:       kind,
+		BookedOut:  day >= maxInvitesPerDay,
+		Pubs:       invitePubs(status, kind),
 	}
 }
 

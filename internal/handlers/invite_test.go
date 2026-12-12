@@ -134,8 +134,12 @@ func TestInviteHiddenInCheekyModeShownInStealth(t *testing.T) {
 	srv, _ := inviteServer(t, "home", []string{"zone.home"})
 
 	_ = srv.store.SetOverrideState(storage.OverrideState{Mode: "secret_pint_cheeky"})
-	if strings.Contains(get(t, srv, "/").Body.String(), "invite-section") {
-		t.Error("invite should be hidden in cheeky mode")
+	cheeky := get(t, srv, "/").Body.String()
+	if strings.Contains(cheeky, `id="invite-open"`) || strings.Contains(cheeky, `id="invite-form"`) {
+		t.Error("the invite button and form should be hidden in cheeky mode")
+	}
+	if !strings.Contains(cheeky, `id="invite-result"`) || !strings.Contains(cheeky, "invite.js") {
+		t.Error("someone already waiting should still get the answer card in cheeky mode")
 	}
 	if rec, _ := postInvite(t, srv, "", basicInvite()); rec.Code != http.StatusConflict {
 		t.Errorf("expected 409 in cheeky mode, got %d", rec.Code)
@@ -527,5 +531,17 @@ func TestInviteHintHidesWhileFormIsOpen(t *testing.T) {
 		if !strings.Contains(js, want) {
 			t.Errorf("invite.js should hide the hint while the form is open: missing %q", want)
 		}
+	}
+}
+
+func TestAnswerCardSurvivesHomeAssistantGoingOffline(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	srv.hassClient = homeassistant.NewClient("http://127.0.0.1:1", "token", 200*time.Millisecond)
+	body := get(t, srv, "/").Body.String()
+	if strings.Contains(body, `id="invite-open"`) {
+		t.Error("no invite button while Cam's whereabouts are unknown")
+	}
+	if !strings.Contains(body, `id="invite-result"`) {
+		t.Error("the answer card should still render so a waiting visitor sees Cam's reply")
 	}
 }
