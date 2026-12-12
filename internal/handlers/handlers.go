@@ -74,6 +74,9 @@ type Server struct {
 	// Beer invites (invite.go).
 	inviteSettings InviteSettings
 	inviteNotifier inviteNotifier
+	eventSource    eventListener // nil means hassClient; tests swap it
+	inviteKeyMu    sync.Mutex
+	inviteKey      []byte
 	invitesTmpl    *template.Template
 	inviteMu       sync.Mutex
 }

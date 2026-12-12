@@ -361,7 +361,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	notified := s.notifyCamOfInvite(r.Context(), inv)
+	notified := s.notifyCamOfInvite(r.Context(), inv, s.publicPub(r))
 	msg := "Sent! Cam's phone just buzzed."
 	if !notified {
 		msg = "Saved, but Cam's phone didn't buzz. He'll see it next time he checks."
@@ -383,7 +383,7 @@ func inviteWhen(when string) string {
 
 // notifyCamOfInvite buzzes Cam's phone. The invite is already saved, so a
 // failure here only means he finds it on the dashboard instead.
-func (s *Server) notifyCamOfInvite(ctx context.Context, inv storage.Invite) bool {
+func (s *Server) notifyCamOfInvite(ctx context.Context, inv storage.Invite, currentPub string) bool {
 	s.mu.Lock()
 	cfg, notifier := s.inviteSettings, s.inviteNotifier
 	s.mu.Unlock()
@@ -403,7 +403,8 @@ func (s *Server) notifyCamOfInvite(ctx context.Context, inv storage.Invite) bool
 		Title:   title,
 		Message: msg,
 		URL:     fmt.Sprintf("%s/dashboard/invites/%d", cfg.DashboardURL, inv.ID),
-		Tag:     fmt.Sprintf("whereis-invite-%d", inv.ID),
+		Tag:     inviteTag(inv.ID),
+		Actions: s.inviteActions(inv.ID, currentPub),
 	})
 	if err != nil {
 		log.Printf("invite %d: notifying Cam failed: %v", inv.ID, err)
@@ -588,44 +589,23 @@ func (s *Server) handleInviteReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	replyPub := ""
-	switch req.Reply {
-	case replyOnMyWay, replyNo:
-	case replyComeToMe:
-		// Only offer a pub the public page is already showing.
+	if req.Reply == replyComeToMe {
 		replyPub = s.publicPub(r)
-		if replyPub == "" {
-			jsonError(w, http.StatusConflict, "The site isn't showing you at a pub, so there's nowhere to send them.")
-			return
-		}
-	default:
+	}
+	text, err := s.answerInvite(inv, req.Reply, replyPub)
+	switch {
+	case errors.Is(err, errUnknownReply):
 		jsonError(w, http.StatusBadRequest, "Unknown reply")
 		return
-	}
-
-	answered, err := s.store.ReplyToInvite(inv.ID, req.Reply, replyPub, s.now())
-	if err != nil {
-		log.Printf("invite %d: saving reply failed: %v", inv.ID, err)
-		jsonError(w, http.StatusInternalServerError, "Couldn't save the reply.")
+	case errors.Is(err, errNotAtPub):
+		jsonError(w, http.StatusConflict, "The site isn't showing you at a pub, so there's nowhere to send them.")
 		return
-	}
-	if !answered {
+	case errors.Is(err, errAlreadyAnswered):
 		jsonError(w, http.StatusConflict, "You've already answered this one.")
 		return
-	}
-	inv.Reply, inv.ReplyPub = req.Reply, replyPub
-	text := replyText(inv)
-
-	if inv.PushEndpoint != "" && s.pushService != nil {
-		endpoint, p256dh, auth := inv.PushEndpoint, inv.PushP256DH, inv.PushAuth
-		s.goAlert(func() {
-			if err := s.pushService.SendDirect(endpoint, p256dh, auth, alerts.PushPayload{
-				Title: "Cam answered your beer invite",
-				Body:  text,
-				URL:   "/",
-			}); err != nil {
-				log.Printf("invite %d: reply push failed: %v", inv.ID, err)
-			}
-		})
+	case err != nil:
+		jsonError(w, http.StatusInternalServerError, "Couldn't save the reply.")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "reply_text": text})
 }

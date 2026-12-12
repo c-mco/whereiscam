@@ -80,6 +80,9 @@ func main() {
 	pollCtx, stopPolling := context.WithCancel(context.Background())
 	defer stopPolling()
 	server.StartBackgroundPoller(pollCtx, 30*time.Second)
+	// Taps on the reply buttons of invite notifications arrive as Home
+	// Assistant events.
+	server.StartInviteActionListener(pollCtx)
 
 	// Apply middleware stack
 	handler := server.Handler()
