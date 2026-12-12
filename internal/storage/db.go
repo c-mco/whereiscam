@@ -846,3 +846,40 @@ func (db *DB) ClearOverrideState() error {
 		UpdatedAt: time.Now().UTC(),
 	})
 }
+
+// PubVisit is one recorded arrival at a pub.
+type PubVisit struct {
+	PubName   string
+	ArrivedAt time.Time
+}
+
+// RecordPubVisit saves an arrival at a pub.
+func (db *DB) RecordPubVisit(pubName string, arrivedAt time.Time) error {
+	pubName = strings.TrimSpace(pubName)
+	if pubName == "" {
+		return nil
+	}
+	_, err := db.conn.Exec(
+		"INSERT INTO pub_visits (pub_name, arrived_at) VALUES (?, ?)",
+		pubName, arrivedAt.UTC(),
+	)
+	return err
+}
+
+// PubVisits returns every recorded arrival, oldest first.
+func (db *DB) PubVisits() ([]PubVisit, error) {
+	rows, err := db.conn.Query("SELECT pub_name, arrived_at FROM pub_visits ORDER BY arrived_at")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var visits []PubVisit
+	for rows.Next() {
+		var v PubVisit
+		if err := rows.Scan(&v.PubName, &v.ArrivedAt); err != nil {
+			return nil, err
+		}
+		visits = append(visits, v)
+	}
+	return visits, rows.Err()
+}

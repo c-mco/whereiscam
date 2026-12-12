@@ -51,6 +51,7 @@ In `internal/pub/detector.go`:
    - `person.cam` is present in the pub zone's `persons` attribute list.
 3. If detected, venue coordinates and duration are packaged with map direction URLs.
 4. If not detected, status returns `AtPub = false`, displays `"Cam's not at a pub. Weird."`, dynamically renders the list of all currently tracked locals, and picks a dynamic quip referencing the actual venues.
+5. The locals board lists the pubs Cam visits most first. Each confirmed arrival is saved to `pub_visits`, a pub's count is the number of different days he was there, and `historicVisitDays` in `internal/handlers/visits.go` carries the days from before visits were recorded. The pub he's at is always pinned to the top.
 
 ---
 
