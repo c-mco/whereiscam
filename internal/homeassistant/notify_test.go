@@ -62,3 +62,30 @@ func TestNotifyReportsHTTPErrors(t *testing.T) {
 		t.Fatal("expected an error on 401")
 	}
 }
+
+func TestNotifySendsActionsAndAlertOnce(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+	}))
+	defer srv.Close()
+	err := NewClient(srv.URL, "t", 0).Notify(context.Background(), "mobile_app_phone", Notification{
+		Title: "t", Message: "m", Tag: "x", AlertOnce: true,
+		Actions: []Action{{Action: "A_1", Title: "On my way"}, {Action: "OPEN", Title: "Open", URI: "https://x.example/"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := got["data"].(map[string]any)
+	actions, _ := data["actions"].([]any)
+	if len(actions) != 2 || data["alert_once"] != true {
+		t.Fatalf("data = %v", data)
+	}
+	first := actions[0].(map[string]any)
+	if first["action"] != "A_1" || first["title"] != "On my way" || first["uri"] != nil {
+		t.Errorf("first action = %v", first)
+	}
+	if actions[1].(map[string]any)["uri"] != "https://x.example/" {
+		t.Errorf("second action = %v", actions[1])
+	}
+}
