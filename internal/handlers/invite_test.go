@@ -93,7 +93,7 @@ func basicInvite() map[string]interface{} {
 func TestIndexShowsInviteButtonWhenNotAtPub(t *testing.T) {
 	srv, _ := inviteServer(t, "home", []string{"zone.home"})
 	body := get(t, srv, "/").Body.String()
-	if !strings.Contains(body, "Shout Cam a beer") {
+	if !strings.Contains(body, "Invite Cam to the pub") {
 		t.Fatal("expected the invite button on the not-at-a-pub page")
 	}
 	if !strings.Contains(body, `<option value="The Vic">`) {
@@ -142,7 +142,7 @@ func TestInviteHiddenInCheekyModeShownInStealth(t *testing.T) {
 	}
 
 	_ = srv.store.SetOverrideState(storage.OverrideState{Mode: "secret_pint_stealth"})
-	if !strings.Contains(get(t, srv, "/").Body.String(), "Shout Cam a beer") {
+	if !strings.Contains(get(t, srv, "/").Body.String(), "Invite Cam to the pub") {
 		t.Error("invite should show in stealth mode, which claims Cam's free")
 	}
 }
@@ -388,7 +388,7 @@ func TestInviteIsTheHerosMainAction(t *testing.T) {
 	srv, _ := inviteServer(t, "home", []string{"zone.home"})
 	body := get(t, srv, "/").Body.String()
 	hero := heroOf(t, body)
-	if !strings.Contains(hero, "Shout Cam a beer") || !strings.Contains(hero, `id="invite-form"`) {
+	if !strings.Contains(hero, "Invite Cam to the pub") || !strings.Contains(hero, `id="invite-form"`) {
 		t.Fatal("the invite button and form should be in the hero")
 	}
 	if strings.Count(body, `id="invite-open"`) != 1 {
