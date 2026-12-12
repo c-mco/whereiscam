@@ -526,7 +526,11 @@ func TestInviteHintHidesWhileFormIsOpen(t *testing.T) {
 	for _, want := range []string{
 		`document.getElementById("invite-blurb")`,
 		`if (blurb) blurb.hidden = open;`,
-		`if (blurb) blurb.hidden = false;`,
+		// Back at rest, the hint returns with the button, unless the
+		// sender's out of shouts and the out-of-shouts line shows instead.
+		`if (blurb) blurb.hidden = out;`,
+		`if (openBtn) openBtn.hidden = out;`,
+		`if (limitEl) limitEl.hidden = !out;`,
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("invite.js should hide the hint while the form is open: missing %q", want)
