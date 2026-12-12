@@ -35,7 +35,7 @@ internal/
 web/
   ├── embed.go            # embed.FS export for templates and static assets
   ├── templates/          # HTML templates (index.html)
-  └── static/             # CSS (style.css) and SVG favicon (favicon.svg)
+  └── static/             # CSS (home.css, style.css) and SVG favicon (favicon.svg)
 ```
 
 ### How Pub Detection Works
@@ -135,8 +135,8 @@ quips := []string{
 ```
 
 ### Frontend Styling
-- Styling is vanilla CSS located in `web/static/style.css`.
-- Uses CSS custom properties (`--accent-amber`, `--bg-main`, etc.) for consistent cozy pub aesthetics.
+- Styling is vanilla CSS. The public page uses `web/static/home.css`; the dashboard and login use `web/static/style.css`.
+- Both use CSS custom properties (`--gold`, `--avocado`, `--bg-main`, etc.) for consistent pub aesthetics.
 - Responsive design is mobile-first. Test on small screens (down to 360px wide).
 
 ---

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"whereis.cam/internal/alerts"
 	"whereis.cam/internal/homeassistant"
@@ -90,7 +91,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		return nil, err
 	}
 	etags := staticETags(staticSubFS)
-	funcs := template.FuncMap{"asset": assetURLFunc(etags)}
+	funcs := template.FuncMap{"asset": assetURLFunc(etags), "longestWord": longestWordLen}
 
 	tmpl, err := template.New("index.html").Funcs(funcs).ParseFS(web.FS, "templates/index.html")
 	if err != nil {
@@ -256,6 +257,18 @@ func assetURLFunc(etags map[string]string) func(string) string {
 		}
 		return u
 	}
+}
+
+// longestWordLen counts the letters in the longest word of s. The page uses
+// it to size a pub's name so its longest word fits on one line on a phone.
+func longestWordLen(s string) int {
+	longest := 0
+	for _, w := range strings.Fields(s) {
+		if n := utf8.RuneCountInString(w); n > longest {
+			longest = n
+		}
+	}
+	return longest
 }
 
 // staticETags hashes every embedded static file so responses can be revalidated.

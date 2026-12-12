@@ -4,7 +4,7 @@ Find out which pub Cam is at in real time, powered by Home Assistant.
 
 If Cam is at a pub, the website announces the venue, physical street address, time of first pour, and provides an instant app chooser for turn-by-turn directions. If he's not at a pub, it lets mates know: **"Cam's not at a pub. Weird."**
 
-Styled with an authentic **70s Art Deco Saloon Bar** aesthetic — heavy timber bullnose plaque framing, nicotine cream enamel, burnt orange vinyl, mustard yellow coasters, slotted brass corner rivets, and 100% emoji-free custom retro vector iconography.
+Styled as **1970s supergraphics meets the Aussie front bar** — gold, orange, burnt orange and avocado stripes that loop out of a beer coaster, mission brown boards, an olive locals board, a dotted pub-carpet background, and 100% emoji-free custom retro vector iconography.
 
 ---
 
@@ -12,8 +12,8 @@ Styled with an authentic **70s Art Deco Saloon Bar** aesthetic — heavy timber 
 
 - 📍 **Home Assistant Integration**: Connects directly to a Home Assistant instance via REST API with in-memory TTL caching.
 - 🍻 **Zero-Config Dynamic Pub Discovery**: Discovers drinking zones dynamically in Home Assistant via drink/glass icons, pub/brewery keywords, and zone radii.
-- 🏛️ **1973 Art Deco Saloon Aesthetic**:
-  - Handcrafted slotted brass corner screws, gold pinstripes, and vintage cardboard beer coaster frames.
+- 🏛️ **1970s Supergraphic Pub Aesthetic**:
+  - Four-stripe supergraphics that run out of a ringed beer coaster, chunky rounded panels and a pub carpet background.
   - **100% Emoji-Free**: Every icon is a custom retro SVG.
   - **Embedded SVG Sprite Sheet**: All vector icons are inlined directly in the HTML payload — **0 HTTP network hops, 0ms pop-in delay**.
   - **Self-Hosted Typography**: Zero third-party font calls (`Calistoga` and `Josefin Sans` served locally as WOFF2).
@@ -73,12 +73,13 @@ whereiscam/
 ├── web/
 │   ├── embed.go                  # embed.FS for templates, static assets, fonts
 │   ├── templates/
-│   │   └── index.html            # 1973 Saloon plaque with embedded SVG sprite
+│   │   └── index.html            # Public page with embedded SVG sprite
 │   └── static/
 │       ├── fonts/                # Self-hosted Calistoga & Josefin Sans WOFF2
 │       ├── manifest.json         # Standalone PWA web manifest
 │       ├── sw.js                 # Service Worker for push & offline caching
-│       └── style.css             # Responsive Saloon Bar CSS with brass/timber theme
+│       ├── home.css              # Public page styles (70s supergraphics)
+│       └── style.css             # Dashboard and login styles (saloon theme)
 ├── data/                         # SQLite database (whereiscam.db) & backups (.gitignored)
 ├── Makefile
 └── README.md
@@ -90,7 +91,7 @@ whereiscam/
 
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `/` | `GET` | Responsive 1973 Art Deco saloon web interface |
+| `/` | `GET` | Responsive 70s supergraphic web interface |
 | `/api/status` | `GET` | Live JSON status (`?fresh=1` bypasses cache) |
 | `/api/alerts/subscribe` | `POST` | Subscribe email for pub arrival alerts |
 | `/unsubscribe?token=...` | `GET` | 1-click tokenized unsubscription page |

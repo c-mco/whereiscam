@@ -55,15 +55,16 @@ func TestIndexLinksVersionedStylesheet(t *testing.T) {
 	}
 	defer mockHA.Close()
 
-	for _, page := range []string{"/", "/dashboard"} {
+	// The public page has its own stylesheet; the dashboard keeps style.css.
+	for page, sheet := range map[string]string{"/": "home", "/dashboard": "style"} {
 		body := get(t, srv, page).Body.String()
-		if !regexp.MustCompile(`href="/static/style\.css\?v=[0-9a-f]{16}"`).MatchString(body) {
-			t.Errorf("%s: expected a versioned stylesheet link, got none", page)
+		if !regexp.MustCompile(`href="/static/` + sheet + `\.css\?v=[0-9a-f]{16}"`).MatchString(body) {
+			t.Errorf("%s: expected a versioned %s.css link, got none", page, sheet)
 		}
 	}
 
 	body := get(t, srv, "/").Body.String()
-	href := regexp.MustCompile(`/static/style\.css\?v=[0-9a-f]{16}`).FindString(body)
+	href := regexp.MustCompile(`/static/home\.css\?v=[0-9a-f]{16}`).FindString(body)
 
 	rec := get(t, srv, href)
 	if rec.Code != http.StatusOK {
@@ -131,8 +132,8 @@ func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
 		// Coaster label is exposed (aria-label on a plain div is ignored).
 		`role="img" aria-label="Which pub is Cam at?"`,
 		// Section titles are headings for screen reader navigation.
-		`class="haunts-header" role="heading" aria-level="2"`,
-		`class="alert-header" role="heading" aria-level="2"`,
+		`<h2 class="panel-title haunts-header" id="haunts-title">`,
+		`<h2 class="panel-title alert-header" id="alerts-title">`,
 		// Sweep results are announced.
 		`id="status-subtext" aria-live="polite"`,
 		// Times stay in Melbourne time with a zone label.
@@ -157,5 +158,20 @@ func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
 	}
 	if !strings.Contains(atPub, `role="img" aria-label="Cam is at the pub"`) {
 		t.Errorf("at-pub page: expected the coaster to be exposed as an image")
+	}
+}
+
+// The pub name is sized by its longest word so it fits on a phone.
+func TestLongestWordLen(t *testing.T) {
+	for in, want := range map[string]int{
+		"The Vic":         3,
+		"CoConspirators":  14,
+		"Comedy Republic": 8,
+		"Café Gigi":       4,
+		"":                0,
+	} {
+		if got := longestWordLen(in); got != want {
+			t.Errorf("longestWordLen(%q) = %d, want %d", in, got, want)
+		}
 	}
 }
