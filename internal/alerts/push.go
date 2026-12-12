@@ -1,7 +1,9 @@
 package alerts
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -25,13 +27,40 @@ type PushPayload struct {
 
 // PushService manages Web Push subscriptions and dispatch backed by SQLite.
 type PushService struct {
-	mu            sync.RWMutex
-	db            *storage.DB
-	vapidPub      string
-	vapidPriv     string
-	contactEmail  string
-	lastAlertPub  string
-	lastAlertTime time.Time
+	mu           sync.RWMutex
+	db           *storage.DB
+	vapidPub     string
+	vapidPriv    string
+	contactEmail string
+	cooldown     *cooldownTracker
+	now          func() time.Time
+}
+
+const (
+	// pushTTL is how long a push gateway holds an alert for a phone that's
+	// asleep or offline. Cam stays at the pub for a while, so an alert that
+	// arrives half an hour late is still useful; at 2 minutes most phones in
+	// a pocket never got it.
+	pushTTL = 60 * 60
+	// pushUrgency asks Android to wake the phone rather than wait for the
+	// next maintenance window.
+	pushUrgency = webpush.UrgencyHigh
+)
+
+// sendPushNotification is swapped out in tests.
+var sendPushNotification = webpush.SendNotification
+
+// pushOptions are the delivery options for every push this service sends.
+func (ps *PushService) pushOptions() *webpush.Options {
+	ps.mu.RLock()
+	defer ps.mu.RUnlock()
+	return &webpush.Options{
+		Subscriber:      "mailto:" + ps.contactEmail,
+		VAPIDPublicKey:  ps.vapidPub,
+		VAPIDPrivateKey: ps.vapidPriv,
+		TTL:             pushTTL,
+		Urgency:         pushUrgency,
+	}
 }
 
 // NewPushService initializes Web Push with persistent SQLite storage and VAPID keys.
@@ -47,6 +76,8 @@ func NewPushService(db *storage.DB, contactEmail string) (*PushService, error) {
 	ps := &PushService{
 		db:           db,
 		contactEmail: contactEmail,
+		cooldown:     newCooldownTracker(db, "alert_cooldown_push", alertCooldown),
+		now:          time.Now,
 	}
 
 	if err := ps.loadOrGenerateVAPID(); err != nil {
@@ -57,8 +88,15 @@ func NewPushService(db *storage.DB, contactEmail string) (*PushService, error) {
 }
 
 func (ps *PushService) loadOrGenerateVAPID() error {
-	pub, _ := ps.db.GetSetting("vapid_public_key")
-	priv, _ := ps.db.GetSetting("vapid_private_key")
+	pub, pubErr := ps.db.GetSetting("vapid_public_key")
+	priv, privErr := ps.db.GetSetting("vapid_private_key")
+	// Only make new keys when none are stored. Replacing them because of a
+	// passing read error would silently break every browser already signed up.
+	for _, err := range []error{pubErr, privErr} {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("reading stored VAPID keys: %w", err)
+		}
+	}
 
 	if pub != "" && priv != "" {
 		ps.vapidPub = pub
@@ -167,17 +205,16 @@ func (ps *PushService) Broadcast(payload PushPayload) {
 		return
 	}
 
-	ps.mu.RLock()
-	pubKey := ps.vapidPub
-	privKey := ps.vapidPriv
-	email := ps.contactEmail
-	ps.mu.RUnlock()
+	opts := ps.pushOptions()
 
 	log.Printf("[PUSH] Broadcasting notification '%s' to %d endpoints", payload.Title, len(subs))
 
+	var wg sync.WaitGroup
 	for _, sub := range subs {
 		subCopy := sub
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			wpSub := &webpush.Subscription{
 				Endpoint: subCopy.Endpoint,
 				Keys: webpush.Keys{
@@ -186,12 +223,7 @@ func (ps *PushService) Broadcast(payload PushPayload) {
 				},
 			}
 
-			resp, err := webpush.SendNotification(payloadBytes, wpSub, &webpush.Options{
-				Subscriber:      "mailto:" + email,
-				VAPIDPublicKey:  pubKey,
-				VAPIDPrivateKey: privKey,
-				TTL:             120, // 2 minutes
-			})
+			resp, err := sendPushNotification(payloadBytes, wpSub, opts)
 
 			if err != nil {
 				log.Printf("[PUSH] Error sending to endpoint: %v", err)
@@ -206,20 +238,16 @@ func (ps *PushService) Broadcast(payload PushPayload) {
 			}
 		}()
 	}
+	wg.Wait()
 }
 
 // BroadcastPubAlert checks debounce cooldown and broadcasts pub alert.
 func (ps *PushService) BroadcastPubAlert(pubName, arrivedAt, url string) {
-	ps.mu.Lock()
-	now := time.Now()
-	if ps.lastAlertPub == pubName && now.Sub(ps.lastAlertTime) < 180*time.Minute {
-		ps.mu.Unlock()
-		log.Printf("[PUSH] Skipping push alert for %s (cooldown active: last sent %v ago)", pubName, now.Sub(ps.lastAlertTime))
+	now := ps.now()
+	if ok, last := ps.cooldown.Allow(pubName, now); !ok {
+		log.Printf("[PUSH] Skipping push alert for %s (cooldown active: last sent %v ago)", pubName, now.Sub(last).Round(time.Second))
 		return
 	}
-	ps.lastAlertPub = pubName
-	ps.lastAlertTime = now
-	ps.mu.Unlock()
 
 	ps.Broadcast(PushPayload{
 		Title: fmt.Sprintf("★ Cam is at %s!", pubName),
@@ -248,12 +276,6 @@ func (ps *PushService) SendDirect(endpoint, p256dh, auth string, payload PushPay
 		return fmt.Errorf("failed to marshal push payload: %w", err)
 	}
 
-	ps.mu.RLock()
-	pubKey := ps.vapidPub
-	privKey := ps.vapidPriv
-	email := ps.contactEmail
-	ps.mu.RUnlock()
-
 	wpSub := &webpush.Subscription{
 		Endpoint: endpoint,
 		Keys: webpush.Keys{
@@ -262,12 +284,7 @@ func (ps *PushService) SendDirect(endpoint, p256dh, auth string, payload PushPay
 		},
 	}
 
-	resp, err := webpush.SendNotification(payloadBytes, wpSub, &webpush.Options{
-		Subscriber:      "mailto:" + email,
-		VAPIDPublicKey:  pubKey,
-		VAPIDPrivateKey: privKey,
-		TTL:             120,
-	})
+	resp, err := sendPushNotification(payloadBytes, wpSub, ps.pushOptions())
 	if err != nil {
 		return fmt.Errorf("push dispatch error: %w", err)
 	}

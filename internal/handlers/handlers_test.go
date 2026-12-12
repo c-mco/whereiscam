@@ -276,20 +276,44 @@ func TestSubscribeAndUnsubscribeEndpoints(t *testing.T) {
 	}
 	token := subs[0].Token
 
-	// 2. GET /unsubscribe?token=...
+	// 2. GET /unsubscribe?token=... only shows a confirm button. A mail
+	// scanner or link preview opening the link must not unsubscribe anyone.
 	unsubReq := httptest.NewRequest(http.MethodGet, "/unsubscribe?token="+token, nil)
 	unsubRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(unsubRec, unsubReq)
 
 	if unsubRec.Code != http.StatusOK {
-		t.Errorf("expected 200 OK from unsubscribe, got %d", unsubRec.Code)
+		t.Errorf("expected 200 OK from unsubscribe page, got %d", unsubRec.Code)
 	}
-	if !strings.Contains(unsubRec.Body.String(), "successfully unsubscribed") {
-		t.Errorf("expected unsub confirmation message in body")
+	if !strings.Contains(unsubRec.Body.String(), `method="post"`) || !strings.Contains(unsubRec.Body.String(), token) {
+		t.Errorf("expected a confirm form carrying the token, got: %s", unsubRec.Body.String())
+	}
+	if alertsSvc.CountActive() != 1 {
+		t.Fatalf("GET must not unsubscribe; active subscribers = %d", alertsSvc.CountActive())
 	}
 
+	// 3. Pressing the button POSTs the token and unsubscribes.
+	form := strings.NewReader("token=" + token)
+	postReq := httptest.NewRequest(http.MethodPost, "/unsubscribe", form)
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(postRec, postReq)
+
+	if postRec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK from unsubscribe POST, got %d", postRec.Code)
+	}
+	if !strings.Contains(postRec.Body.String(), "unsubscribed") {
+		t.Errorf("expected unsub confirmation message in body")
+	}
 	if alertsSvc.CountActive() != 0 {
 		t.Errorf("expected 0 active subscribers after unsubscribe, got %d", alertsSvc.CountActive())
+	}
+
+	// 4. Opening the link again says so plainly instead of "not found".
+	againRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(againRec, httptest.NewRequest(http.MethodGet, "/unsubscribe?token="+token, nil))
+	if !strings.Contains(againRec.Body.String(), "already unsubscribed") {
+		t.Errorf("expected 'already unsubscribed', got: %s", againRec.Body.String())
 	}
 }
 
@@ -590,8 +614,9 @@ func TestManualPubOverride(t *testing.T) {
 	if st.Pub.Address != "280 Sydney Rd, Brunswick" {
 		t.Errorf("expected address '280 Sydney Rd, Brunswick', got %q", st.Pub.Address)
 	}
-	if st.Pub.ArrivedAt != "5:45 PM" {
-		t.Errorf("expected arrived_at '5:45 PM', got %q", st.Pub.ArrivedAt)
+	// Typed times are tidied into the radar's own "5:45 PM AEDT" form.
+	if st.Pub.ArrivedAt != "5:45 PM AEDT" && st.Pub.ArrivedAt != "5:45 PM AEST" {
+		t.Errorf("expected arrived_at '5:45 PM AEDT/AEST', got %q", st.Pub.ArrivedAt)
 	}
 
 	// Public HTML must contain hero name The Retreat Hotel
@@ -714,5 +739,60 @@ func TestAdminTools(t *testing.T) {
 	srv.Handler().ServeHTTP(ssrfRec, ssrfReq)
 	if ssrfRec.Code != http.StatusBadRequest && ssrfRec.Code != http.StatusServiceUnavailable {
 		t.Errorf("expected internal endpoint to be refused, got %d", ssrfRec.Code)
+	}
+}
+
+func TestSubscribeAcceptsJSONWithCharset(t *testing.T) {
+	db, err := storage.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	alertsSvc, _ := alerts.NewService(db, "", "", "")
+
+	mockHA, srv, err := createMockServer("not_home", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockHA.Close()
+	srv.alertsService = alertsSvc
+
+	req := httptest.NewRequest(http.MethodPost, "/api/alerts/subscribe", strings.NewReader(`{"email":"mate@example.com"}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || alertsSvc.CountActive() != 1 {
+		t.Fatalf("JSON signup with a charset was refused: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestOneClickUnsubscribeFromMailApp(t *testing.T) {
+	db, err := storage.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	alertsSvc, _ := alerts.NewService(db, "", "", "https://whereis.cam")
+	sub, _, err := alertsSvc.Subscribe("mate@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mockHA, srv, err := createMockServer("not_home", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockHA.Close()
+	srv.alertsService = alertsSvc
+
+	// RFC 8058: the mail app POSTs to the List-Unsubscribe URL with this body.
+	req := httptest.NewRequest(http.MethodPost, "/unsubscribe?token="+sub.Token, strings.NewReader("List-Unsubscribe=One-Click"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || alertsSvc.CountActive() != 0 {
+		t.Fatalf("one-click unsubscribe failed: %d, active=%d", rec.Code, alertsSvc.CountActive())
 	}
 }

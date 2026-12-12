@@ -467,12 +467,60 @@
         return;
       }
       try {
-        const sub = await swRegistration.pushManager.getSubscription();
-        if (sub) {
-          isPushSubscribed = true;
-          updatePushUI(true);
+        let sub = await swRegistration.pushManager.getSubscription();
+        if (!sub) return;
+
+        // The browser remembering a subscription doesn't mean the server still
+        // has it, or that it was made with the server's current key. Check the
+        // key, then send the subscription again (the server treats a repeat as
+        // an update), so a device showing "active" really gets alerts.
+        const vapidRes = await fetch("/api/push/vapid-public-key");
+        const vapidData = await vapidRes.json();
+        if (vapidData.public_key && !sameServerKey(sub, vapidData.public_key)) {
+          await sub.unsubscribe();
+          if (Notification.permission !== "granted") {
+            updatePushUI(false);
+            return;
+          }
+          sub = await swRegistration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidData.public_key)
+          });
         }
-      } catch (e) {}
+
+        const resp = await savePushSubscription(sub);
+        isPushSubscribed = resp.ok;
+        updatePushUI(resp.ok);
+      } catch (e) {
+        console.warn("Push re-sync failed:", e);
+      }
+    }
+
+    function sameServerKey(sub, publicKeyB64) {
+      const current = sub.options && sub.options.applicationServerKey;
+      if (!current) return true; // browser doesn't say; assume it matches
+      const a = new Uint8Array(current);
+      const b = urlBase64ToUint8Array(publicKeyB64);
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+      }
+      return true;
+    }
+
+    function savePushSubscription(sub) {
+      const subJSON = sub.toJSON();
+      return fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          endpoint: subJSON.endpoint,
+          keys: {
+            p256dh: subJSON.keys.p256dh,
+            auth: subJSON.keys.auth
+          }
+        })
+      });
     }
 
     function updatePushUI(enabled) {
@@ -552,18 +600,7 @@
           applicationServerKey: urlBase64ToUint8Array(vapidData.public_key)
         });
 
-        const subJSON = sub.toJSON();
-        const resp = await fetch("/api/push/subscribe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            endpoint: subJSON.endpoint,
-            keys: {
-              p256dh: subJSON.keys.p256dh,
-              auth: subJSON.keys.auth
-            }
-          })
-        });
+        const resp = await savePushSubscription(sub);
 
         if (resp.ok) {
           isPushSubscribed = true;
