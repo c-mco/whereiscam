@@ -23,6 +23,19 @@ type Notification struct {
 	URL string
 	// Tag replaces an earlier notification with the same tag.
 	Tag string
+	// Actions are buttons on the notification (the companion app shows up
+	// to three). Tapping one fires a mobile_app_notification_action event
+	// carrying the button's Action, or opens URI if it has one.
+	Actions []Action
+	// AlertOnce stops a replacement (same Tag) buzzing the phone again.
+	AlertOnce bool
+}
+
+// Action is one notification button.
+type Action struct {
+	Action string `json:"action"`
+	Title  string `json:"title"`
+	URI    string `json:"uri,omitempty"`
 }
 
 // Notify sends a notification through a notify service. service may be given
@@ -41,6 +54,12 @@ func (c *Client) Notify(ctx context.Context, service string, n Notification) err
 	if n.Tag != "" {
 		data["tag"] = n.Tag
 		data["group"] = "whereis-cam"
+	}
+	if len(n.Actions) > 0 {
+		data["actions"] = n.Actions
+	}
+	if n.AlertOnce {
+		data["alert_once"] = true
 	}
 	payload := map[string]any{
 		"title":   n.Title,
