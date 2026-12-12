@@ -39,7 +39,7 @@ Styled as **1970s supergraphics meets the Aussie front bar** — gold, orange, b
 - 🍺 **Shout Cam a Beer (Invites)**:
   - When Cam's not at a pub, mates can invite him to one of his locals (or somewhere else), now or later today, with an optional note. When he's already at a pub, the button becomes **"Lure Cam to another pub"**.
   - The invite buzzes Cam's phone through a Home Assistant notify service (`INVITE_NOTIFY_SERVICE`). Tapping it opens `/dashboard/invites/{id}`, where he answers **On my way**, **Not tonight** or **Come to me instead** (only offered while the site is already showing his pub).
-  - The visitor sees his answer on the page they sent it from, and as a push notification if they already had alerts switched on. No email goes to anyone.
+  - The visitor sees his answer on the page they sent it from. After sending, they can tap **Notify me when he answers** to get one web push with his answer: it's opt-in, tied to that one invite, and never joins the pub alerts list. No email goes to anyone.
   - Safeguards: 2 invites an hour per sender, 10 a day overall, a honeypot field, no links, template braces stripped (Home Assistant renders notification text), a Block button per sender, and invites deleted after 7 days. Hidden in cheeky secret-pint mode and when Home Assistant is offline.
 - ⏱️ **Background Autonomous Poller**:
   - Server-side 30s background ticker polls Home Assistant transitions independently of web traffic.
@@ -105,6 +105,7 @@ whereiscam/
 | `/api/push/unsubscribe` | `POST` | Deactivate browser push subscription endpoint |
 | `/api/invite` | `POST` | Send Cam a beer invite (JSON) |
 | `/api/invite/{token}` | `GET` | Check whether Cam has answered an invite |
+| `/api/invite/{token}/notify` | `POST` | Ask for a push notification with Cam's answer to that invite (JSON push subscription) |
 | `/dashboard/invites` | `GET` | Cam's invite list and reply page (login required) |
 | `/sw.js` | `GET` | PWA Service Worker script |
 | `/manifest.json` | `GET` | Web App Manifest |

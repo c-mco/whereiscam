@@ -106,6 +106,13 @@ self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil((async () => {
     const oldSub = event.oldSubscription;
     let newSub = event.newSubscription;
+    // A subscription made only to hear back about one beer invite isn't an
+    // alerts signup, so don't turn its replacement into one.
+    try {
+      const flags = await caches.open('whereiscam-flags');
+      const marked = await flags.match('/__invite-only-push');
+      if (marked && (!oldSub || (await marked.text()) === oldSub.endpoint)) return;
+    } catch (e) { /* no cache storage: carry on as before */ }
     if (!newSub) {
       const res = await fetch('/api/push/vapid-public-key');
       const data = await res.json();

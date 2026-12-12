@@ -389,6 +389,8 @@
       try {
         let sub = await swRegistration.pushManager.getSubscription();
         if (!sub) return;
+        // Made only to hear back about a beer invite: not an alert signup.
+        if (inviteOnlyPush() === sub.endpoint) return;
 
         // The browser remembering a subscription doesn't mean the server still
         // has it, or that it was made with the server's current key. Check the
@@ -428,7 +430,15 @@
       return true;
     }
 
+    function inviteOnlyPush() {
+      try { return localStorage.getItem("whereiscam.inviteOnlyPush"); } catch (e) { return null; }
+    }
+
     function savePushSubscription(sub) {
+      // Turning alerts on makes this a real alerts subscription, so it no
+      // longer counts as one made only for a beer invite.
+      try { localStorage.removeItem("whereiscam.inviteOnlyPush"); } catch (e) { /* private mode */ }
+      if (window.caches) caches.delete("whereiscam-flags").catch(() => {});
       const subJSON = sub.toJSON();
       return fetch("/api/push/subscribe", {
         method: "POST",
