@@ -177,3 +177,13 @@ func TestLongestWordLen(t *testing.T) {
 		}
 	}
 }
+
+func TestHeroSubtextHoldsItsSpace(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	css := get(t, srv, "/static/home.css").Body.String()
+	for _, want := range []string{"min-height: calc(3 * 1.45em);", "min-height: calc(2 * 1.45em);"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("the hero subtext should reserve room so the button doesn't jump: missing %q", want)
+		}
+	}
+}
