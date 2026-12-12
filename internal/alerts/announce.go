@@ -34,10 +34,10 @@ type Announcement struct {
 // announcements lists the campaigns that exist. The file name is the
 // template under announcements/ (.html and .txt).
 var announcements = map[string]struct{ file, subject, preheader string }{
-	"beer-invites-2026-12": {
-		file:      "beer-invites",
-		subject:   "You can now shout Cam a beer",
-		preheader: "There's a new button on whereis.cam. It makes Cam's phone buzz.",
+	"invite-cam-2026-12": {
+		file:      "invite-cam",
+		subject:   "You can now invite Cam to the pub",
+		preheader: "One button. One buzzing phone. One Cam, maybe.",
 	},
 }
 
@@ -103,8 +103,9 @@ func (s *Service) Render(a Announcement, subject, unsubscribeURL string) (Render
 	return RenderedEmail{Subject: subject, HTML: h.String(), Text: t.String()}, nil
 }
 
-// AnnouncementRecipients is who a real send would go to right now: confirmed
-// subscribers who haven't been sent (or tried) this campaign.
+// AnnouncementRecipients is who a real send would go to right now: active
+// subscribers (the same people who get pub alerts) who haven't been sent, or
+// tried, this campaign.
 func (s *Service) AnnouncementRecipients(a Announcement) ([]storage.Subscriber, error) {
 	return s.db.AnnouncementRecipients(a.Campaign)
 }
@@ -143,7 +144,7 @@ func (s *Service) SendAnnouncementTest(a Announcement, subject, to string) error
 	})
 }
 
-// SendAnnouncement sends the campaign to every confirmed subscriber who
+// SendAnnouncement sends the campaign to every active subscriber who
 // hasn't had it. Each person is recorded as "sending" before their email goes
 // to Resend and as "sent" or "failed" after, and anyone with a record is
 // skipped, so running it again only reaches people who were never tried.

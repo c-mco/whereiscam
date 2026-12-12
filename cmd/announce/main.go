@@ -1,5 +1,5 @@
 // Command announce sends a one-off announcement email (a new feature, say)
-// to whereis.cam's confirmed email subscribers. Run it from the app's folder
+// to whereis.cam's active email subscribers (the same people who get pub alerts). Run it from the app's folder
 // on the server, where .env and data/whereiscam.db live.
 //
 //	go run ./cmd/announce                                  # dry run: who would get it
@@ -7,7 +7,8 @@
 //	go run ./cmd/announce -mode test -to you@example.com   # one copy, subject starts [TEST]
 //	go run ./cmd/announce -mode send -expect 8             # the real send
 //
-// The real send goes only to active subscribers who confirmed their address,
+// The real send goes only to active subscribers, the same people who get pub
+// alerts (a website signup is only active once its confirm link is clicked),
 // and never to anyone already sent (or tried) for that campaign. -expect must
 // match the number the dry run printed, so a surprise list size stops it.
 package main
@@ -25,7 +26,7 @@ import (
 )
 
 func main() {
-	campaign := flag.String("campaign", "beer-invites-2026-12", "which announcement ("+strings.Join(alerts.AnnouncementNames(), ", ")+")")
+	campaign := flag.String("campaign", "invite-cam-2026-12", "which announcement ("+strings.Join(alerts.AnnouncementNames(), ", ")+")")
 	mode := flag.String("mode", "dry-run", "dry-run, preview, test or send")
 	to := flag.String("to", "", "test mode: the one address to send to")
 	out := flag.String("out", "announce-preview", "preview mode: folder to write the files to")
@@ -120,7 +121,7 @@ func run(campaign, mode, to, out, subject string, expect int) error {
 			}
 			fmt.Println(line)
 		}
-		fmt.Printf("Would send to %d confirmed subscribers:\n", len(recipients))
+		fmt.Printf("Would send to %d active subscribers:\n", len(recipients))
 		for _, r := range recipients {
 			fmt.Println("  " + r.Email)
 		}

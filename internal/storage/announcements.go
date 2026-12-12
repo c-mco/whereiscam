@@ -32,31 +32,12 @@ func (db *DB) migrateAnnouncements() error {
 	return err
 }
 
-// ConfirmedSubscribers returns active email subscribers who confirmed their
-// address (or were added from the dashboard, which counts as confirmed).
-func (db *DB) ConfirmedSubscribers() ([]Subscriber, error) {
-	rows, err := db.conn.Query("SELECT id, email, token, CAST(created_at AS TEXT), active FROM subscribers WHERE active = 1 AND confirmed_at IS NOT NULL ORDER BY id ASC")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var list []Subscriber
-	for rows.Next() {
-		var s Subscriber
-		var rawCreated string
-		if err := rows.Scan(&s.ID, &s.Email, &s.Token, &rawCreated, &s.Active); err != nil {
-			return nil, err
-		}
-		s.CreatedAt, _ = parseFlexibleTime(rawCreated)
-		list = append(list, s)
-	}
-	return list, rows.Err()
-}
-
-// AnnouncementRecipients is everyone confirmed who has no row for this
-// campaign yet, in any state.
+// AnnouncementRecipients is every active subscriber with no row for this
+// campaign yet, in any state. Active is the same test pub alerts use: a
+// website signup only turns active once its confirm link is clicked, and
+// dashboard and legacy subscribers are active without a confirm link.
 func (db *DB) AnnouncementRecipients(campaign string) ([]Subscriber, error) {
-	all, err := db.ConfirmedSubscribers()
+	all, err := db.ActiveSubscribers()
 	if err != nil {
 		return nil, err
 	}

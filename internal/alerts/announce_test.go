@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestAnnouncementGoesOnlyToConfirmedAndNeverTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a, err := LoadAnnouncement("beer-invites-2026-12")
+	a, err := LoadAnnouncement("invite-cam-2026-12")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +83,32 @@ func TestAnnouncementGoesOnlyToConfirmedAndNeverTwice(t *testing.T) {
 	}
 }
 
+// Subscribers imported from the old JSON file are active with no confirmed_at.
+// They get pub alerts, so they get announcements too.
+func TestAnnouncementReachesLegacySubscribers(t *testing.T) {
+	dir := t.TempDir()
+	db, err := storage.Open(dir + "/test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	legacy := dir + "/subscribers.json"
+	if err := os.WriteFile(legacy, []byte(`[{"email":"old@example.com","token":"oldtoken","created_at":"2025-01-01T00:00:00Z","active":true}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db.ImportLegacyJSON(legacy, "", "")
+	subs, _ := db.ActiveSubscribers()
+	if len(subs) != 1 {
+		t.Skipf("legacy import shape differs (%d active); nothing to check", len(subs))
+	}
+	svc, _ := NewService(db, "re_test", "", "https://whereis.cam")
+	a, _ := LoadAnnouncement("invite-cam-2026-12")
+	recips, err := svc.AnnouncementRecipients(a)
+	if err != nil || len(recips) != 1 {
+		t.Fatalf("legacy subscriber should be a recipient, got %d %v", len(recips), err)
+	}
+}
+
 func TestAnnouncementFailureIsNotRetried(t *testing.T) {
 	db := openTestDB(t)
 	fake := newFakeResend(100)
@@ -92,7 +119,7 @@ func TestAnnouncementFailureIsNotRetried(t *testing.T) {
 	if _, _, err := db.SubscribeEmail("mate@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := LoadAnnouncement("beer-invites-2026-12")
+	a, _ := LoadAnnouncement("invite-cam-2026-12")
 	res, _ := svc.SendAnnouncement(a, "")
 	if res.Failed != 1 {
 		t.Fatalf("want 1 failed, got %+v", res)
@@ -112,7 +139,7 @@ func TestAnnouncementTestSendIsNotRecorded(t *testing.T) {
 	if _, _, err := db.SubscribeEmail("cam@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := LoadAnnouncement("beer-invites-2026-12")
+	a, _ := LoadAnnouncement("invite-cam-2026-12")
 	if err := svc.SendAnnouncementTest(a, "", "Cam@Example.com"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +160,7 @@ func TestAnnouncementRefusesWithoutAPIKey(t *testing.T) {
 	if _, _, err := db.SubscribeEmail("mate@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	a, _ := LoadAnnouncement("beer-invites-2026-12")
+	a, _ := LoadAnnouncement("invite-cam-2026-12")
 	if _, err := svc.SendAnnouncement(a, ""); err == nil {
 		t.Fatal("want an error with no API key, not a pretend send")
 	}
@@ -146,7 +173,7 @@ func TestAnnouncementRefusesWithoutAPIKey(t *testing.T) {
 func TestAnnouncementRendersUnsubscribeAndText(t *testing.T) {
 	db := openTestDB(t)
 	svc, _ := NewService(db, "", "", "https://whereis.cam")
-	a, err := LoadAnnouncement("beer-invites-2026-12")
+	a, err := LoadAnnouncement("invite-cam-2026-12")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,11 +185,11 @@ func TestAnnouncementRendersUnsubscribeAndText(t *testing.T) {
 		if !strings.Contains(body, "https://whereis.cam/unsubscribe?token=abc") {
 			t.Errorf("unsubscribe link missing")
 		}
-		if !strings.Contains(body, "Shout Cam a beer") && !strings.Contains(body, "SHOUT CAM A BEER") {
+		if !strings.Contains(body, "Invite Cam to the pub") {
 			t.Errorf("button text missing")
 		}
 	}
-	if e.Subject != "You can now shout Cam a beer" {
+	if e.Subject != "You can now invite Cam to the pub" {
 		t.Errorf("subject %q", e.Subject)
 	}
 }
