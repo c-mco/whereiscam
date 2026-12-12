@@ -84,6 +84,14 @@ func main() {
 		log.Fatalf("Invalid TRUSTED_PROXIES: %v", err)
 	}
 	server.SetTrustedProxies(trustedProxies)
+	server.SetDashboardAuth(handlers.DashboardAuth{
+		Host:        cfg.DashboardHost(),
+		ProxySecret: cfg.ProxyAuthSecret,
+	})
+	server.SetAllowMockPreview(cfg.AllowMockPreview)
+	if cfg.AllowMockPreview {
+		log.Printf("Warning: ALLOW_MOCK_PREVIEW is on; anyone can render the ?mock=pub preview")
+	}
 	server.SetInvites(handlers.InviteSettings{
 		NotifyService: cfg.InviteNotifyService,
 		DashboardURL:  cfg.DashboardURL,
@@ -118,6 +126,8 @@ func main() {
 	// Apply middleware stack
 	handler := server.Handler()
 	handler = middleware.HitTracker(store)(handler)
+	handler = middleware.SameOrigin(handler)
+	handler = middleware.LimitBody(handler)
 	handler = middleware.Recoverer(handler)
 	handler = middleware.SecurityHeaders(handler)
 	handler = middleware.Logging(handler)

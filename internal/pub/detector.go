@@ -129,11 +129,10 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 		lat, _ := pubZone.Latitude()
 		lon, _ := pubZone.Longitude()
 
-		// Fallback to person GPS if zone lat/long is zero or missing
-		if lat == 0 && lon == 0 {
-			lat, _ = person.Latitude()
-			lon, _ = person.Longitude()
-		}
+		// A zone without coordinates gets address-based directions. Never
+		// fall back to Cam's own GPS fix: the site only ever shows where the
+		// pub is, not where he is.
+		address := ResolvePubAddress(pubName)
 
 		since := person.LastChanged
 		if since.IsZero() {
@@ -147,7 +146,10 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 		// Walk-by filter: if dwell time has not reached the threshold, Cam is just walking past
 		if d.minDwellTime <= 0 || dwell >= d.minDwellTime {
 			duration := formatDuration(dwell)
-			directions := BuildDirections(pubName, lat, lon)
+			directions := BuildDirectionsByAddress(pubName, address)
+			if lat != 0 || lon != 0 {
+				directions = BuildDirections(pubName, lat, lon)
+			}
 
 			// Confirmed pub visit (dwell time >= minDwellTime)
 			return Status{
@@ -157,7 +159,7 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 					EntityID:  pubZone.EntityID,
 					Latitude:  lat,
 					Longitude: lon,
-					Address:   ResolvePubAddress(pubName),
+					Address:   address,
 					Icon:      pubZone.Icon(),
 					Since:     since,
 					Duration:  duration,

@@ -66,7 +66,7 @@
       <p class="inv-empty">No invites this week. Yet.</p>
     {{end}}
   </main>
-  <script>
+  <script nonce="{{.Nonce}}">
     document.querySelectorAll(".inv-card").forEach((card) => {
       const id = card.dataset.id;
       const msg = card.querySelector(".inv-msg");

@@ -44,7 +44,7 @@ Server log: `$TMPDIR/whereis-run/server.log`. Screenshots: `$TMPDIR/whereis-run/
 | `shot <path> [--vp desktop\|phone\|landscape\|se] [--login] [--full] [--out name]` | Screenshot one page. `--login` signs in to the dashboard first. |
 | `sweep` | Public page (normal and `?mock=pub`) and dashboard at desktop and phone sizes, plus the directions sheet on landscape and iPhone SE. Opens every directions sheet and closes it via Cancel and the backdrop, subscribes, runs every override mode, sends a test email, deactivates a subscriber. Flags anything off-screen, unclickable, scrolling sideways, or throwing JS errors. |
 
-To exercise one change, `/?mock=pub` renders the at-pub page without Home Assistant. Override endpoints also flip the public state (dashboard → Manually Set Pub).
+To exercise one change, `/?mock=pub` renders the at-pub page without Home Assistant (serve.sh sets `ALLOW_MOCK_PREVIEW=1`; in production only a signed-in dashboard session gets the preview). Override endpoints also flip the public state (dashboard → Manually Set Pub).
 
 ## Test
 

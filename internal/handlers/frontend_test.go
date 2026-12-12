@@ -154,6 +154,7 @@ func TestIndexAccessibilityAndSharingMarkup(t *testing.T) {
 		t.Errorf("index: last-sweep time must not use the visitor's locale and zone")
 	}
 
+	srv.SetAllowMockPreview(true)
 	atPub := get(t, srv, "/?mock=pub").Body.String()
 	if !strings.Contains(atPub, `<meta property="og:title" content="Cam is at The Grandview!">`) {
 		t.Errorf("at-pub page: expected og:title naming the pub")

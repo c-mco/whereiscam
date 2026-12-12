@@ -1,9 +1,11 @@
 package middleware
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,7 +13,9 @@ import (
 )
 
 func TestSecurityHeaders(t *testing.T) {
+	var seenNonce string
 	handler := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenNonce = Nonce(r)
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -24,6 +28,103 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("expected X-Content-Type-Options nosniff, got %q", rec.Header().Get("X-Content-Type-Options"))
+	}
+
+	csp := rec.Header().Get("Content-Security-Policy")
+	if seenNonce == "" || len(seenNonce) < 20 {
+		t.Fatalf("handler should see a request nonce, got %q", seenNonce)
+	}
+	for _, want := range []string{
+		"script-src 'self' 'nonce-" + seenNonce + "'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"frame-ancestors 'none'",
+		"form-action 'self'",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP %q is missing %q", csp, want)
+		}
+	}
+	if strings.Contains(csp, "script-src 'self' 'unsafe-inline'") || strings.Contains(csp, "unsafe-eval") {
+		t.Errorf("CSP must not allow inline or eval'd script: %q", csp)
+	}
+
+	// A new nonce every request.
+	first := seenNonce
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if seenNonce == first {
+		t.Error("nonce was reused across requests")
+	}
+}
+
+func TestNonceOutsideMiddlewareIsEmpty(t *testing.T) {
+	if n := Nonce(httptest.NewRequest(http.MethodGet, "/", nil)); n != "" {
+		t.Errorf("expected no nonce outside SecurityHeaders, got %q", n)
+	}
+}
+
+func TestLimitBody(t *testing.T) {
+	handler := LimitBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			http.Error(w, "too big", http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	small := httptest.NewRecorder()
+	handler.ServeHTTP(small, httptest.NewRequest(http.MethodPost, "/api/push/subscribe", strings.NewReader(`{"endpoint":"x"}`)))
+	if small.Code != http.StatusOK {
+		t.Errorf("small body: got %d", small.Code)
+	}
+
+	big := strings.Repeat("a", MaxRequestBody+1)
+	declared := httptest.NewRecorder()
+	handler.ServeHTTP(declared, httptest.NewRequest(http.MethodPost, "/api/push/subscribe", strings.NewReader(big)))
+	if declared.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized body with Content-Length: got %d, want 413", declared.Code)
+	}
+
+	// No Content-Length (chunked): the reader itself stops at the cap.
+	req := httptest.NewRequest(http.MethodPost, "/api/push/subscribe", io.NopCloser(strings.NewReader(big)))
+	req.ContentLength = -1
+	chunked := httptest.NewRecorder()
+	handler.ServeHTTP(chunked, req)
+	if chunked.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("oversized chunked body: got %d, want 413", chunked.Code)
+	}
+}
+
+func TestSameOrigin(t *testing.T) {
+	handler := SameOrigin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	cases := []struct {
+		name   string
+		method string
+		header map[string]string
+		want   int
+	}{
+		{"sibling subdomain POST", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-site", "Origin": "https://arr.itspartyti.me"}, http.StatusForbidden},
+		{"other site POST", http.MethodPost, map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}, http.StatusForbidden},
+		{"old browser, other Origin", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden},
+		{"same-origin POST", http.MethodPost, map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "https://whereis.itspartyti.me"}, http.StatusOK},
+		{"mail app one-click unsubscribe (no browser headers)", http.MethodPost, nil, http.StatusOK},
+		{"cross-site GET is fine", http.MethodGet, map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "https://whereis.itspartyti.me/api/admin/override", strings.NewReader(`{}`))
+			for k, v := range tc.header {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Errorf("got %d, want %d", rec.Code, tc.want)
+			}
+		})
 	}
 }
 

@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -23,6 +25,7 @@ import (
 
 	"whereis.cam/internal/alerts"
 	"whereis.cam/internal/homeassistant"
+	"whereis.cam/internal/middleware"
 	"whereis.cam/internal/netutil"
 	"whereis.cam/internal/pub"
 	"whereis.cam/internal/storage"
@@ -45,6 +48,13 @@ type Server struct {
 	mux           *http.ServeMux
 
 	trustedProxies *netutil.TrustedProxies
+	// dashboardAuth narrows when the proxy's Remote-User header is believed.
+	dashboardAuth DashboardAuth
+	// allowMockPreview lets anyone see ?mock=pub (local development only).
+	allowMockPreview bool
+	// lastForcedRefresh rate-limits ?fresh=1 so visitors can't make every
+	// request go to Home Assistant.
+	lastForcedRefresh time.Time
 
 	mu           sync.Mutex
 	lastPubState bool
@@ -62,6 +72,8 @@ type Server struct {
 	sessions      map[string]time.Time
 	loginFailures map[string]*loginFailure
 	signupCounts  map[string]*loginFailure
+	signupsHour   loginFailure // every signup, from anyone, this hour
+	pushSubCounts map[string]*loginFailure
 
 	// visitDays holds, for each pub, the days Cam was recorded there.
 	visitMu   sync.Mutex
@@ -94,6 +106,24 @@ const (
 	loginFailureWindow = 15 * time.Minute
 	maxSignupsPerIP    = 5
 	signupWindow       = 10 * time.Minute
+	// maxSignupsPerHour caps confirm emails site-wide, so a spread of
+	// addresses can't burn through the mail quota or the sender's reputation.
+	maxSignupsPerHour = 60
+	// Push subscriptions: one browser makes one, so a handful per address is
+	// plenty, and the caps stop junk rows piling up.
+	maxPushSubsPerIP = 10
+	// maxPushSubsPerHour is the site-wide backstop, and the only limit while
+	// every visitor shows up with the proxy's private address (see
+	// visitorAddress).
+	maxPushSubsPerHour = 200
+	pushSubWindow      = time.Hour
+	maxPushKeyLen      = 200
+	maxPushAuthLen     = 100
+	maxPushEndpoint    = 1024
+	// forcedRefreshGap is the least time between Home Assistant fetches that
+	// skip the cache (the "check again" button sends ?fresh=1).
+	forcedRefreshGap   = 5 * time.Second
+	sessionTTL         = 7 * 24 * time.Hour
 	subscribersPerPage = 100
 )
 
@@ -148,6 +178,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		sessions:      make(map[string]time.Time),
 		loginFailures: make(map[string]*loginFailure),
 		signupCounts:  make(map[string]*loginFailure),
+		pushSubCounts: make(map[string]*loginFailure),
 		pubSwitchHold: defaultPubSwitchHold,
 		pubLeaveGrace: defaultPubLeaveGrace,
 		now:           time.Now,
@@ -162,6 +193,37 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 // the Remote-User header and report client IPs. By default none are trusted.
 func (s *Server) SetTrustedProxies(tp *netutil.TrustedProxies) {
 	s.trustedProxies = tp
+}
+
+// DashboardAuth narrows when the reverse proxy's Remote-User header counts as
+// Cam being signed in, on top of the request coming from a trusted proxy.
+type DashboardAuth struct {
+	// Host is the dashboard's host name (from DASHBOARD_URL). When set,
+	// Remote-User only counts on requests for that host, so the public
+	// site's vhost can never sign anyone in even if it forwarded the header.
+	Host string
+	// ProxySecret, when set, must arrive in the X-Proxy-Auth header. nginx
+	// adds it on the dashboard vhost only. Without it, anything that can
+	// reach the app from a trusted address (another container calling
+	// host.docker.internal, say) could claim to be Cam.
+	ProxySecret string
+}
+
+// SetDashboardAuth configures the checks on Remote-User sign-ins.
+func (s *Server) SetDashboardAuth(a DashboardAuth) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a.Host = strings.ToLower(strings.TrimSuffix(a.Host, "."))
+	s.dashboardAuth = a
+}
+
+// SetAllowMockPreview lets anyone render ?mock=pub. Leave it off in
+// production: the preview is a convincing "Cam is at the pub" page on the
+// real domain. Signed-in requests can always preview.
+func (s *Server) SetAllowMockPreview(allow bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.allowMockPreview = allow
 }
 
 // Handler returns the HTTP handler for the server.
@@ -320,8 +382,30 @@ func staticETags(fsys fs.FS) map[string]string {
 	return etags
 }
 
+// mockAllowed says whether this request may see the ?mock=pub preview.
+func (s *Server) mockAllowed(r *http.Request) bool {
+	s.mu.Lock()
+	allow := s.allowMockPreview
+	s.mu.Unlock()
+	return allow || s.isAuthenticated(r)
+}
+
+// takeForcedRefresh reports whether this request may skip the Home Assistant
+// cache. At most one does per forcedRefreshGap; the rest get the cached
+// state, which is at most a few seconds old anyway.
+func (s *Server) takeForcedRefresh() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if !s.lastForcedRefresh.IsZero() && now.Sub(s.lastForcedRefresh) < forcedRefreshGap {
+		return false
+	}
+	s.lastForcedRefresh = now
+	return true
+}
+
 func (s *Server) getStatus(r *http.Request) (pub.Status, error) {
-	if r.URL.Query().Get("mock") == "pub" {
+	if r.URL.Query().Get("mock") == "pub" && s.mockAllowed(r) {
 		status := pub.Status{
 			AtPub:    true,
 			Headline: "Cam is at the pub!",
@@ -348,7 +432,7 @@ func (s *Server) getStatus(r *http.Request) (pub.Status, error) {
 		return status, nil
 	}
 
-	forceRefresh := r.URL.Query().Get("fresh") == "1" || r.URL.Query().Get("force") == "true"
+	forceRefresh := (r.URL.Query().Get("fresh") == "1" || r.URL.Query().Get("force") == "true") && s.takeForcedRefresh()
 	states, err := s.hassClient.FetchAllStates(r.Context(), forceRefresh)
 	var trackedPubs []pub.PubSummary
 	if err == nil && s.detector != nil {
@@ -613,7 +697,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// The invite part of the page is per visitor (their shouts left), so no
 	// shared cache may keep it.
 	w.Header().Set("Cache-Control", "private, no-cache")
-	view := indexView{Status: status, Invite: s.inviteViewFor(r, status), Build: s.build}
+	view := indexView{Status: status, Invite: s.inviteViewFor(r, status), Build: s.build, Nonce: middleware.Nonce(r)}
 	if err := s.tmpl.Execute(w, view); err != nil {
 		log.Printf("template execution error: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -623,12 +707,14 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 	status, err := s.getStatus(r)
 	if err != nil {
+		// The reason stays in the log: it can name internal hosts.
 		log.Printf("API status error: %v", err)
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"error":   "pub beacon temporarily unavailable",
-			"details": err.Error(),
+			"error": "pub beacon temporarily unavailable",
 		})
 		return
 	}
@@ -637,6 +723,8 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
+	// Public, read-only and sent without cookies' help, so any site may read it.
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 	if err := json.NewEncoder(w).Encode(status); err != nil {
 		log.Printf("JSON encode error: %v", err)
 	}
@@ -699,23 +787,51 @@ func (s *Server) handleSubscribeAPI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// allowSignup caps signups per IP, so the form can't be used to send confirm
-// emails to a long list of addresses.
+// allowSignup caps signups per IP and across the whole site, so the form
+// can't be used to send confirm emails to a long list of addresses.
 func (s *Server) allowSignup(ip string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
-	for k, c := range s.signupCounts {
-		if now.Sub(c.first) > signupWindow {
-			delete(s.signupCounts, k)
+	now := s.now()
+	if now.Sub(s.signupsHour.first) > time.Hour {
+		s.signupsHour = loginFailure{first: now}
+	}
+	if s.signupsHour.count >= maxSignupsPerHour {
+		return false
+	}
+	if visitor, ok := visitorAddress(ip); ok && !allowFromIP(s.signupCounts, visitor, now, signupWindow, maxSignupsPerIP) {
+		return false
+	}
+	s.signupsHour.count++
+	return true
+}
+
+// allowFromIP counts one more request from ip in a fixed window and reports
+// whether it is within max. The caller holds s.mu.
+// visitorAddress returns ip when it can tell visitors apart. A private or
+// loopback address means the proxy in front didn't pass the visitor's own
+// address through, so everyone would share it and a per-address limit would
+// become a site-wide one.
+func visitorAddress(ip string) (string, bool) {
+	parsed := net.ParseIP(ip)
+	if parsed == nil || parsed.IsPrivate() || parsed.IsLoopback() || parsed.IsLinkLocalUnicast() {
+		return "", false
+	}
+	return ip, true
+}
+
+func allowFromIP(counts map[string]*loginFailure, ip string, now time.Time, window time.Duration, max int) bool {
+	for k, c := range counts {
+		if now.Sub(c.first) > window {
+			delete(counts, k)
 		}
 	}
-	c, ok := s.signupCounts[ip]
+	c, ok := counts[ip]
 	if !ok {
 		c = &loginFailure{first: now}
-		s.signupCounts[ip] = c
+		counts[ip] = c
 	}
-	if c.count >= maxSignupsPerIP {
+	if c.count >= max {
 		return false
 	}
 	c.count++
@@ -883,11 +999,35 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload pushSubPayload
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&payload); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"success": false,
 			"error":   "Invalid push subscription JSON",
+		})
+		return
+	}
+	if payload.Endpoint == "" || payload.Keys.P256DH == "" || payload.Keys.Auth == "" ||
+		len(payload.Endpoint) > maxPushEndpoint || len(payload.Keys.P256DH) > maxPushKeyLen || len(payload.Keys.Auth) > maxPushAuthLen {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "Your browser sent a subscription we can't use.",
+		})
+		return
+	}
+
+	s.mu.Lock()
+	allowed := allowFromIP(s.pushSubCounts, "*", s.now(), pushSubWindow, maxPushSubsPerHour)
+	if ip, ok := visitorAddress(s.trustedProxies.ClientIP(r)); ok && allowed {
+		allowed = allowFromIP(s.pushSubCounts, ip, s.now(), pushSubWindow, maxPushSubsPerIP)
+	}
+	s.mu.Unlock()
+	if !allowed {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "Too many subscriptions from here. Try again later.",
 		})
 		return
 	}
@@ -921,7 +1061,7 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload pushUnsubPayload
-	_ = json.NewDecoder(r.Body).Decode(&payload)
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&payload)
 	_ = s.pushService.Unsubscribe(payload.Endpoint)
 
 	w.WriteHeader(http.StatusOK)
@@ -943,12 +1083,11 @@ type dashboardViewData struct {
 	TrackedPubs            []pub.PubSummary
 	PersonEntity           string
 	RawPersonState         string
+	Nonce                  string
 }
 
 func (s *Server) isAuthenticated(r *http.Request) bool {
-	// Authelia's Remote-User header is only believable when the request came
-	// through a configured trusted proxy; anyone else could just send it.
-	if r.Header.Get("Remote-User") != "" && s.trustedProxies.Trusts(r) {
+	if s.proxyAuthenticated(r) {
 		return true
 	}
 
@@ -960,6 +1099,63 @@ func (s *Server) isAuthenticated(r *http.Request) bool {
 	defer s.mu.Unlock()
 	expiry, ok := s.sessions[cookie.Value]
 	if !ok || time.Now().After(expiry) {
+		return false
+	}
+	return true
+}
+
+// proxyAuthenticated reports whether Authelia, through nginx, vouches for the
+// request. Remote-User is only believable when the request came from a
+// trusted proxy (anyone else could just send it), for the dashboard's host
+// when one is configured, and with the proxy's shared secret when one is set.
+func (s *Server) proxyAuthenticated(r *http.Request) bool {
+	if r.Header.Get("Remote-User") == "" || !s.trustedProxies.Trusts(r) {
+		return false
+	}
+	s.mu.Lock()
+	auth := s.dashboardAuth
+	s.mu.Unlock()
+	if auth.Host != "" && requestHost(r) != auth.Host {
+		return false
+	}
+	if auth.ProxySecret != "" &&
+		subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Proxy-Auth")), []byte(auth.ProxySecret)) != 1 {
+		return false
+	}
+	return true
+}
+
+// requestHost is the request's host name, lower case, without port or a
+// trailing dot.
+func requestHost(r *http.Request) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSuffix(host, "."))
+}
+
+// requestIsHTTPS says whether the visitor's connection is HTTPS: directly, or
+// as reported by a trusted proxy.
+func (s *Server) requestIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	return s.trustedProxies.Trusts(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// requireAdminJSON checks an admin API request is Cam's and is JSON. Browsers
+// only send a JSON body from another page after a CORS preflight, which this
+// app never grants, so requiring it closes off cross-site form posts.
+func (s *Server) requireAdminJSON(w http.ResponseWriter, r *http.Request) bool {
+	if !s.isAuthenticated(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Unauthorized"})
+		return false
+	}
+	if !isJSON(r) {
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Send JSON."})
 		return false
 	}
 	return true
@@ -1029,6 +1225,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		TrackedPubs:            trackedPubs,
 		PersonEntity:           personEntity,
 		RawPersonState:         rawState,
+		Nonce:                  middleware.Nonce(r),
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -1116,15 +1313,22 @@ func (s *Server) handleDashboardLogin(w http.ResponseWriter, r *http.Request) {
 	token := hex.EncodeToString(tokenBytes)
 
 	s.mu.Lock()
-	s.sessions[token] = time.Now().Add(7 * 24 * time.Hour)
+	now := time.Now()
+	for t, expiry := range s.sessions {
+		if now.After(expiry) {
+			delete(s.sessions, t)
+		}
+	}
+	s.sessions[token] = now.Add(sessionTTL)
 	s.mu.Unlock()
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     "cam_session",
 		Value:    token,
 		Path:     "/",
-		MaxAge:   7 * 86400,
+		MaxAge:   int(sessionTTL / time.Second),
 		HttpOnly: true,
+		Secure:   s.requestIsHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
@@ -1144,6 +1348,8 @@ func (s *Server) handleDashboardLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   s.requestIsHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
 	})
 
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
@@ -1159,9 +1365,7 @@ type adminOverrideReq struct {
 
 func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.isAuthenticated(r) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Unauthorized"})
+	if !s.requireAdminJSON(w, r) {
 		return
 	}
 
@@ -1270,9 +1474,7 @@ type adminTestAlertReq struct {
 
 func (s *Server) handleAdminTestAlert(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.isAuthenticated(r) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Unauthorized"})
+	if !s.requireAdminJSON(w, r) {
 		return
 	}
 
@@ -1317,9 +1519,7 @@ type adminDeactivateSubReq struct {
 
 func (s *Server) handleAdminDeactivateSub(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.isAuthenticated(r) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Unauthorized"})
+	if !s.requireAdminJSON(w, r) {
 		return
 	}
 
@@ -1356,9 +1556,7 @@ type adminTestPushReq struct {
 
 func (s *Server) handleAdminTestPush(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if !s.isAuthenticated(r) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Unauthorized"})
+	if !s.requireAdminJSON(w, r) {
 		return
 	}
 

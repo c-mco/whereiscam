@@ -47,7 +47,7 @@ Styled as **1970s supergraphics meets the Aussie front bar** — gold, orange, b
   - Server-side 30s background ticker polls Home Assistant transitions independently of web traffic.
   - Strict alert isolation: `?mock=pub` preview requests are 100% isolated and never trigger subscriber alerts.
 - 🍺 **Cam's Command Saloon (Dashboard & Control Deck)**:
-  - Accessible via `/dashboard` with password protection (`ADMIN_PASSWORD`; password login is disabled when unset). Authelia's `Remote-User` header is only honoured from proxies listed in `TRUSTED_PROXIES`.
+  - Accessible via `/dashboard` with password protection (`ADMIN_PASSWORD`; password login is disabled when unset). Authelia's `Remote-User` header is only honoured from proxies listed in `TRUSTED_PROXIES`, only on the `DASHBOARD_URL` host when that differs from `BASE_URL`, and only with the matching `X-Proxy-Auth` header when `PROXY_AUTH_SECRET` is set.
   - **Traffic & Page Hit Analytics**: Live hit counter (All Time, Today, 7 Days), unique visitor IPs, top pages breakdown, and recent hit logs.
   - **Subscriber Management**: View and deactivate email subscribers and monitor active Web Push endpoints.
   - **Two Secret Pint Modes**:

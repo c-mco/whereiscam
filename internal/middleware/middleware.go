@@ -1,6 +1,9 @@
 package middleware
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"log"
 	"net"
 	"net/http"
@@ -33,14 +36,87 @@ func Logging(next http.Handler) http.Handler {
 	})
 }
 
-// SecurityHeaders applies baseline HTTP security headers.
+type nonceKey struct{}
+
+// Nonce returns the per-request CSP nonce that SecurityHeaders put on the
+// request, or "" outside that middleware (in tests, say). Inline <script>
+// tags must carry it, or the browser refuses to run them.
+func Nonce(r *http.Request) string {
+	n, _ := r.Context().Value(nonceKey{}).(string)
+	return n
+}
+
+// contentSecurityPolicy is the page policy. Scripts run only from this site,
+// from inline tags carrying the request's nonce, and Cloudflare's analytics
+// beacon (Cloudflare injects it at the edge). Styles stay 'unsafe-inline'
+// because the templates use style attributes; that allows CSS, not script.
+func contentSecurityPolicy(nonce string) string {
+	return strings.Join([]string{
+		"default-src 'self'",
+		"script-src 'self' 'nonce-" + nonce + "' https://static.cloudflareinsights.com",
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' data:",
+		"font-src 'self'",
+		"connect-src 'self' https://cloudflareinsights.com",
+		"manifest-src 'self'",
+		"worker-src 'self'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	}, "; ")
+}
+
+// SecurityHeaders applies baseline HTTP security headers, including a
+// Content-Security-Policy with a fresh nonce for every request.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		b := make([]byte, 16)
+		_, _ = rand.Read(b)
+		// URL-safe alphabet: html/template would escape a "+" in the attribute.
+		nonce := base64.RawURLEncoding.EncodeToString(b)
+
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy(nonce))
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), nonceKey{}, nonce)))
+	})
+}
+
+// MaxRequestBody is the most any request body may be. Every endpoint takes a
+// small JSON object or form, so anything bigger is refused before a handler
+// reads it.
+const MaxRequestBody = 64 << 10
+
+// LimitBody caps request bodies at MaxRequestBody.
+func LimitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > MaxRequestBody {
+			http.Error(w, "Request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, MaxRequestBody)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// SameOrigin refuses state-changing requests (POST and friends) that a
+// browser made from another site, using Sec-Fetch-Site or, failing that,
+// Origin. That includes sibling *.itspartyti.me sites, which share the
+// Authelia login cookie. Requests with neither header (mail apps' one-click
+// unsubscribe, curl) still get through.
+func SameOrigin(next http.Handler) http.Handler {
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"success":false,"error":"Cross-site request refused"}`))
+	}))
+	return cop.Handler(next)
 }
 
 // Recoverer catches panics and returns a 500 error instead of terminating the server.

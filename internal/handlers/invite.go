@@ -25,6 +25,7 @@ import (
 
 	"whereis.cam/internal/alerts"
 	"whereis.cam/internal/homeassistant"
+	"whereis.cam/internal/middleware"
 	"whereis.cam/internal/pub"
 	"whereis.cam/internal/storage"
 	"whereis.cam/web"
@@ -162,6 +163,7 @@ type indexView struct {
 	pub.Status
 	Invite inviteView
 	Build  Build
+	Nonce  string // CSP nonce for the page's inline script
 }
 
 // inviteMode says whether the invite button shows for this status, and which
@@ -584,6 +586,7 @@ type invitesViewData struct {
 	Invites    []inviteRow
 	CurrentPub string
 	Enabled    bool
+	Nonce      string
 }
 
 func (s *Server) handleInvitesDashboard(w http.ResponseWriter, r *http.Request) {
@@ -602,7 +605,7 @@ func (s *Server) handleInvitesDashboard(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		log.Printf("listing invites failed: %v", err)
 	}
-	data := invitesViewData{CurrentPub: s.publicPub(r), Enabled: s.invitesEnabled()}
+	data := invitesViewData{CurrentPub: s.publicPub(r), Enabled: s.invitesEnabled(), Nonce: middleware.Nonce(r)}
 	for _, inv := range list {
 		if s.now().Sub(inv.CreatedAt) > inviteRetention {
 			continue

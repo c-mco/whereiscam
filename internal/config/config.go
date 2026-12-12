@@ -3,6 +3,7 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -48,6 +49,13 @@ type Config struct {
 	// background work when two production copies share the database during
 	// a deploy. Defaults to leader.lock next to the database.
 	LeaderLockPath string
+	// ProxyAuthSecret, when set, must arrive as X-Proxy-Auth alongside
+	// Remote-User before the dashboard believes it. nginx adds it on the
+	// dashboard vhost only.
+	ProxyAuthSecret string
+	// AllowMockPreview lets anyone see the ?mock=pub preview. For local
+	// development; production leaves it off.
+	AllowMockPreview bool
 }
 
 // Roles a copy of the app can run as (WHEREIS_ROLE).
@@ -81,6 +89,8 @@ func Load() (*Config, error) {
 		AdminPassword:   getEnv("ADMIN_PASSWORD", getEnv("DASHBOARD_PASSWORD", "")),
 
 		InviteNotifyService: getEnv("INVITE_NOTIFY_SERVICE", ""),
+		ProxyAuthSecret:     getEnv("PROXY_AUTH_SECRET", ""),
+		AllowMockPreview:    getEnv("ALLOW_MOCK_PREVIEW", "") == "1",
 	}
 	cfg.DashboardURL = strings.TrimRight(getEnv("DASHBOARD_URL", cfg.BaseURL), "/")
 	cfg.Role = strings.ToLower(strings.TrimSpace(getEnv("WHEREIS_ROLE", RoleProduction)))
@@ -122,6 +132,21 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// DashboardHost is the host name Remote-User sign-ins are accepted on: the
+// dashboard's own host when it lives apart from the public site, otherwise ""
+// (no host check), so a single-host setup keeps working.
+func (c *Config) DashboardHost() string {
+	dash, err := url.Parse(c.DashboardURL)
+	if err != nil || dash.Hostname() == "" {
+		return ""
+	}
+	base, err := url.Parse(c.BaseURL)
+	if err == nil && strings.EqualFold(base.Hostname(), dash.Hostname()) {
+		return ""
+	}
+	return strings.ToLower(dash.Hostname())
 }
 
 // LoadEnvFile parses a simple KEY=VALUE formatted file and sets env variables
