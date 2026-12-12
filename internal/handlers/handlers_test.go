@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -891,5 +892,33 @@ func TestSignupCannotTurnOnAlertsForSomeoneElse(t *testing.T) {
 	}
 	if !limited {
 		t.Errorf("expected signups from one IP to be rate limited")
+	}
+}
+
+func TestWaitForAlertsHoldsUntilSendsFinish(t *testing.T) {
+	s := &Server{}
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	s.goAlert(func() {
+		<-release
+		close(finished)
+	})
+
+	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if s.WaitForAlerts(short) {
+		t.Fatal("WaitForAlerts said done while a send was still running")
+	}
+
+	close(release)
+	ctx, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	if !s.WaitForAlerts(ctx) {
+		t.Fatal("WaitForAlerts didn't see the send finish")
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("send hadn't finished when WaitForAlerts returned")
 	}
 }

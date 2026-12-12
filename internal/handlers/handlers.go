@@ -61,6 +61,10 @@ type Server struct {
 	sessions      map[string]time.Time
 	loginFailures map[string]*loginFailure
 	signupCounts  map[string]*loginFailure
+
+	// alertsInFlight tracks email and push sends started in the background,
+	// so shutdown can let them finish instead of cutting a send off halfway.
+	alertsInFlight sync.WaitGroup
 }
 
 const (
@@ -460,12 +464,12 @@ func (s *Server) checkPubTransition(status pub.Status) {
 
 		// 1. Dispatch Email Alerts
 		if s.alertsService != nil {
-			go s.alertsService.SendPubAlert(name, arrivedAt, mapURL)
+			s.goAlert(func() { s.alertsService.SendPubAlert(name, arrivedAt, mapURL) })
 		}
 
 		// 2. Dispatch Web Push Alerts (Debounced with 3-hour cooldown)
 		if s.pushService != nil {
-			go s.pushService.BroadcastPubAlert(name, arrivedAt, "https://whereis.cam")
+			s.goAlert(func() { s.pushService.BroadcastPubAlert(name, arrivedAt, "https://whereis.cam") })
 		}
 		return
 	}
@@ -484,6 +488,36 @@ func (s *Server) checkPubTransition(status pub.Status) {
 		s.lastPubState = false
 		s.lastPubName = ""
 		s.awaySince = time.Time{}
+	}
+}
+
+// goAlert runs an alert send in the background and tracks it, so
+// WaitForAlerts can hold shutdown until it's done.
+func (s *Server) goAlert(send func()) {
+	s.alertsInFlight.Add(1)
+	go func() {
+		defer s.alertsInFlight.Done()
+		send()
+	}()
+}
+
+// WaitForAlerts blocks until every alert send started so far has finished,
+// or ctx ends. It reports whether all of them finished.
+//
+// The cooldown is recorded when a send starts, so a send that's killed
+// halfway (by a redeploy, say) is never retried: subscribers it hadn't
+// reached yet would simply miss that alert.
+func (s *Server) WaitForAlerts(ctx context.Context) bool {
+	done := make(chan struct{})
+	go func() {
+		s.alertsInFlight.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -1156,10 +1190,10 @@ func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 		if req.Notify {
 			mapURL := fmt.Sprintf("https://www.google.com/maps/search/?api=1&query=%s", url.QueryEscape(req.PubName+" Brunswick"))
 			if s.alertsService != nil {
-				go s.alertsService.SendPubAlert(req.PubName, arrivedAt, mapURL)
+				s.goAlert(func() { s.alertsService.SendPubAlert(req.PubName, arrivedAt, mapURL) })
 			}
 			if s.pushService != nil {
-				go s.pushService.BroadcastPubAlert(req.PubName, arrivedAt, "https://whereis.cam")
+				s.goAlert(func() { s.pushService.BroadcastPubAlert(req.PubName, arrivedAt, "https://whereis.cam") })
 			}
 		}
 
