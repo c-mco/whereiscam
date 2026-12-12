@@ -668,3 +668,69 @@ func TestInviteLimitIsPerVisitorBehindDocker(t *testing.T) {
 		t.Error("someone on the home wifi (no Cloudflare header) has their own count")
 	}
 }
+
+func TestInviteCountsByCloudflareVisitorEvenBehindAPublicProxyAddress(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	// nginx is trusted and reports one outside address for all tunnel traffic,
+	// as it did on stewart after the container was recreated.
+	tp, err := netutil.ParseTrustedProxies([]string{"172.18.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SetTrustedProxies(tp)
+	send := func(cf string) int {
+		raw, _ := json.Marshal(basicInvite())
+		req := httptest.NewRequest(http.MethodPost, "/api/invite", strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "172.18.0.1:5555"
+		req.Header.Set("X-Real-IP", "160.79.104.10")
+		req.Header.Set("CF-Connecting-IP", cf)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := 0; i < maxInvitesPerIPPerHour; i++ {
+		if code := send("203.0.113.9"); code != http.StatusOK {
+			t.Fatalf("invite %d: %d", i, code)
+		}
+	}
+	if code := send("203.0.113.9"); code != http.StatusTooManyRequests {
+		t.Errorf("the same visitor's third invite should be refused, got %d", code)
+	}
+	if code := send("2001:db8::7"); code != http.StatusOK {
+		t.Errorf("a different visitor behind the same proxy address should still get to invite, got %d", code)
+	}
+}
+
+func TestOnMyWayAnswerDropsOnceCamArrives(t *testing.T) {
+	srv, fake := inviteServer(t, "home", []string{"zone.home"})
+	_, out := postInvite(t, srv, "", basicInvite())
+	token, _ := out["token"].(string)
+	id := strings.TrimPrefix(fake.sent[0].URL, "https://dash.example/dashboard/invites/")
+	if r, o := adminPost(t, srv, "/dashboard/invites/"+id+"/reply", `{"reply":"omw"}`); r.Code != http.StatusOK {
+		t.Fatalf("reply: %d %v", r.Code, o)
+	}
+	status := func() map[string]interface{} {
+		var body map[string]interface{}
+		_ = json.Unmarshal(get(t, srv, "/api/invite/"+token).Body.Bytes(), &body)
+		return body
+	}
+	if body := status(); body["status"] != "replied" || body["arrived"] != false {
+		t.Errorf("while he's still on his way the answer should stand, got %v", body)
+	}
+
+	mockHA, atVic, err := createMockServer("The Vic", []string{"zone.the_vic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mockHA.Close)
+	srv.hassClient = atVic.hassClient
+	if body := status(); body["status"] != "replied" || body["arrived"] != true {
+		t.Errorf("once Cam's at The Vic the on-my-way answer is done, got %v", body)
+	}
+
+	js := get(t, srv, "/static/invite.js").Body.String()
+	if !strings.Contains(js, `data.status === "replied" && data.arrived`) || !strings.Contains(js, "resetAll();") {
+		t.Error("the page should drop the answer card when Cam has arrived")
+	}
+}

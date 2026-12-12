@@ -58,13 +58,29 @@ func (tp *TrustedProxies) Trusts(r *http.Request) bool {
 	return false
 }
 
-// ClientIP returns the originating client IP, only consulting forwarded
-// headers when the direct peer is a trusted proxy. It prefers X-Real-IP, which
-// the proxy overwrites with the address it saw, then the last X-Forwarded-For
-// hop (appended by the proxy). Earlier XFF entries and CF-Connecting-IP are
-// client-controlled and would let callers dodge per-IP rate limits.
+// ClientIP returns the originating client IP.
+//
+// When the request came from a trusted proxy, or from a private or loopback
+// address (a proxy on the same machine or network, such as nginx in Docker),
+// it prefers CF-Connecting-IP: the site is reached through Cloudflare's
+// tunnel, and Cloudflare sets that header to the real visitor on every
+// request. What the proxy chain itself reports can't be relied on there: on
+// stewart it has been Docker's gateway for everyone, and after nginx was
+// recreated, one outside address for all tunnel traffic. Either way every
+// visitor would share one rate limit. Then, from a trusted proxy only, it
+// falls back to X-Real-IP, which the proxy overwrites with the address it saw,
+// then the last X-Forwarded-For hop (appended by the proxy). Earlier XFF
+// entries are client-controlled, and a CF-Connecting-IP from an outside peer
+// is ignored, so callers out on the internet can't dodge per-IP limits.
 func (tp *TrustedProxies) ClientIP(r *http.Request) string {
-	if tp.Trusts(r) {
+	peer := remoteHost(r)
+	trusted := tp.Trusts(r)
+	if trusted || isLocal(peer) {
+		if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(ip) != nil {
+			return ip
+		}
+	}
+	if trusted {
 		if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(ip) != nil {
 			return ip
 		}
@@ -75,7 +91,12 @@ func (tp *TrustedProxies) ClientIP(r *http.Request) string {
 			}
 		}
 	}
-	return remoteHost(r)
+	return peer
+}
+
+func isLocal(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsPrivate() || ip.IsLoopback())
 }
 
 func remoteHost(r *http.Request) string {

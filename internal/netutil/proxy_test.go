@@ -21,7 +21,12 @@ func TestTrustsAndClientIP(t *testing.T) {
 		{"untrusted peer ignores headers", "203.0.113.9:5000", map[string]string{"X-Real-IP": "1.1.1.1", "X-Forwarded-For": "2.2.2.2"}, false, "203.0.113.9"},
 		{"trusted proxy uses X-Real-IP", "127.0.0.1:5000", map[string]string{"X-Real-IP": "198.51.100.7", "X-Forwarded-For": "6.6.6.6, 198.51.100.7"}, true, "198.51.100.7"},
 		{"spoofed leading XFF entry is ignored", "10.1.2.3:5000", map[string]string{"X-Forwarded-For": "6.6.6.6, 198.51.100.8"}, true, "198.51.100.8"},
-		{"CF-Connecting-IP is not trusted", "127.0.0.1:5000", map[string]string{"CF-Connecting-IP": "6.6.6.6"}, true, "127.0.0.1"},
+		{"trusted proxy prefers CF-Connecting-IP", "127.0.0.1:5000", map[string]string{"CF-Connecting-IP": "203.0.113.50"}, true, "203.0.113.50"},
+		{"CF-Connecting-IP wins over a public proxy-reported address", "10.1.2.3:5000", map[string]string{"X-Real-IP": "160.79.104.10", "CF-Connecting-IP": "2001:db8::7"}, true, "2001:db8::7"},
+		{"untrusted local peer (Docker gateway) uses CF-Connecting-IP", "172.18.0.1:5000", map[string]string{"CF-Connecting-IP": "198.51.100.30", "X-Real-IP": "1.1.1.1"}, false, "198.51.100.30"},
+		{"untrusted local peer without CF falls back to the peer", "172.18.0.1:5000", map[string]string{"X-Real-IP": "1.1.1.1"}, false, "172.18.0.1"},
+		{"outside peer can't spoof CF-Connecting-IP", "203.0.113.9:5000", map[string]string{"CF-Connecting-IP": "6.6.6.6"}, false, "203.0.113.9"},
+		{"garbage CF-Connecting-IP falls back", "127.0.0.1:5000", map[string]string{"CF-Connecting-IP": "nope", "X-Real-IP": "198.51.100.7"}, true, "198.51.100.7"},
 		{"garbage X-Real-IP falls back", "127.0.0.1:5000", map[string]string{"X-Real-IP": "not-an-ip"}, true, "127.0.0.1"},
 	}
 	for _, c := range cases {

@@ -202,7 +202,12 @@
       const res = await fetch("/api/invite/" + encodeURIComponent(s.token), { cache: "no-store" });
       if (res.status === 404) { resetAll(); return; }
       const data = await res.json();
-      if (data.status === "replied") {
+      if (data.status === "replied" && data.arrived) {
+        // He's turned up where he said he was heading, and the page says so,
+        // so "on his way" is old news: drop the card and go back to the start.
+        stopPolling();
+        resetAll();
+      } else if (data.status === "replied") {
         stopPolling();
         showResult("Cam answered at " + data.replied_at + ":", data.reply_text);
         dropInviteOnly();
