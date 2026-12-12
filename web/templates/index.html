@@ -101,15 +101,6 @@
     <span>Build {{.Build.ShortVersion}}. Alerts and sign-ups are off here. <a href="https://whereis.cam/">The real one</a></span>
   </div>
   {{end}}
-  <header class="site-header on-dark">
-    <div class="site-header-inner">
-      <a href="/" class="wordmark">whereis.cam</a>
-      <div class="live-pill{{if .Offline}} is-offline{{end}}">
-        <span class="live-dot" aria-hidden="true"></span>
-        <span>{{if .Offline}}Offline{{else}}Live{{end}}<span class="live-place"> &bull; Brunswick, VIC</span></span>
-      </div>
-    </div>
-  </header>
 
   <main class="saloon-container" id="status-card">
     <section class="panel hero on-dark" aria-labelledby="hero-title">
@@ -150,9 +141,9 @@
       </svg>
 
       {{if .AtPub}}
-        <div class="coaster-frame at-pub" role="img" aria-label="Cam is at the pub">
+        <a href="/" class="coaster-frame at-pub" aria-label="whereis.cam home" title="whereis.cam">
           <svg class="coaster-mug" aria-hidden="true"><use href="#icon-beer-mug"></use></svg>
-        </div>
+        </a>
 
         <div class="hero-body">
           <div class="hero-top">
@@ -183,9 +174,9 @@
           </div>
         </div>
       {{else}}
-        <div class="coaster-frame not-at-pub" role="img" aria-label="Which pub is Cam at?">
+        <a href="/" class="coaster-frame not-at-pub" aria-label="whereis.cam home" title="whereis.cam">
           <span class="coaster-question" aria-hidden="true">?</span>
-        </div>
+        </a>
 
         <div class="hero-body">
           <div class="hero-top">

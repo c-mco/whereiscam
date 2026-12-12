@@ -136,70 +136,6 @@ a:hover {
 }
 
 /* --------------------------------------------------------------------------
-   Header
-   -------------------------------------------------------------------------- */
-.site-header {
-  background: var(--brown);
-  padding-top: env(safe-area-inset-top, 0px);
-}
-
-.site-header-inner {
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 18px 24px 14px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.wordmark {
-  font-family: var(--serif);
-  font-size: 24px;
-  color: var(--cream);
-  text-decoration: none;
-}
-
-.wordmark:hover {
-  color: var(--cream);
-}
-
-.live-pill {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  color: var(--gold-light);
-}
-
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--avocado);
-  box-shadow: 0 0 0 3px rgba(138, 154, 50, 0.3);
-  animation: live-pulse 2.4s ease-in-out infinite;
-}
-
-.live-pill.is-offline .live-dot {
-  background: var(--orange);
-  box-shadow: 0 0 0 3px rgba(232, 108, 50, 0.3);
-  animation: none;
-}
-
-.live-place {
-  display: none;
-}
-
-@keyframes live-pulse {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(138, 154, 50, 0.3); }
-  50% { box-shadow: 0 0 0 6px rgba(138, 154, 50, 0.08); }
-}
-
-/* --------------------------------------------------------------------------
    Layout and the shared panel shell
    -------------------------------------------------------------------------- */
 .saloon-container {
@@ -207,6 +143,8 @@ a:hover {
   max-width: 1160px;
   margin: 0 auto;
   padding: 12px 12px 32px;
+  /* Clear a phone's notch now there's no header bar above. */
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -372,6 +310,19 @@ a:hover {
   align-items: center;
   justify-content: center;
   background: transparent;
+  /* It's the home link now the header's gone. Sit above the stripes so it
+     always takes the tap. */
+  z-index: 1;
+  text-decoration: none;
+  transition: transform 0.15s ease;
+}
+
+.coaster-frame:hover {
+  transform: rotate(-8deg);
+}
+
+.coaster-frame:active {
+  transform: scale(0.94);
 }
 
 .coaster-frame .coaster-mug {
@@ -498,6 +449,19 @@ a:hover {
 .subtext {
   font-size: 16px;
   line-height: 1.45;
+}
+
+/* The not-at-a-pub line changes on every re-check, and the lines run from
+   one to three rows on a phone. Hold room for the longest so the invite
+   button underneath doesn't jump when the text changes. */
+.subtext {
+  min-height: calc(3 * 1.45em);
+}
+
+@media (min-width: 480px) {
+  .subtext {
+    min-height: calc(2 * 1.45em);
+  }
 }
 
 .subtext.pulse-update {
@@ -1144,23 +1108,12 @@ a:hover {
     display: block;
   }
 
-  .site-header-inner {
-    padding: 20px 32px 16px;
-  }
-
-  .wordmark {
-    font-size: 30px;
-  }
-
-  .live-place {
-    display: inline;
-  }
-
   .saloon-container {
     flex-direction: row;
     align-items: flex-start;
     gap: 32px;
     padding: 40px 32px 56px;
+    padding-top: calc(40px + env(safe-area-inset-top, 0px));
   }
 
   .hero {
@@ -1227,6 +1180,11 @@ a:hover {
    Less motion for visitors who've asked for it
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+  .coaster-frame:hover,
+  .coaster-frame:active {
+    transform: none;
+  }
+
   *,
   *::before,
   *::after {
