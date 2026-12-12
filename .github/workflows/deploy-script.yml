@@ -1,0 +1,58 @@
+name: deploy-script
+
+# Runs scripts/test-deploy.sh (deploys through a fake launchd, GitHub and Home Assistant with real
+# nginx, under load) when anything deploys touch changes. Runs on GitHub's machines only; it
+# never reaches stewart. Deploys wait for the `test` check, not this one.
+on:
+  pull_request:
+    paths:
+      - scripts/deploy.sh
+      - scripts/test-deploy.sh
+      - scripts/deploytest/**
+      - deploy/**
+      - cmd/api/**
+      - internal/leader/**
+      - internal/storage/prerelease.go
+      - internal/handlers/release.go
+      - .github/workflows/deploy-script.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/deploy.sh
+      - scripts/test-deploy.sh
+      - scripts/deploytest/**
+      - deploy/**
+      - .github/workflows/deploy-script.yml
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-script:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-go@3041bf56c941b39c61721a86cd11f3bb1338122a # v5.2.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: install nginx and sqlite3
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nginx sqlite3
+
+      # On a PR, also tests the first deploy from what main runs today (with today's deploy.sh).
+      - name: test deploys
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=none
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$(git merge-base HEAD "origin/$BASE_REF")"
+          fi
+          scripts/test-deploy.sh "$base"
