@@ -13,6 +13,7 @@ whereiscam
 
 # scripts
 *.plist
+!deploy/*.plist
 
 # Test artifacts
 *.out
