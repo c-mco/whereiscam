@@ -9,6 +9,7 @@
   const KEY = "whereiscam.invite";
   const POLL_MS = 20000;
   const openBtn = document.getElementById("invite-open");
+  const blurb = document.getElementById("invite-blurb");
   const form = document.getElementById("invite-form");
   const result = document.getElementById("invite-result");
   const resultMsg = result.querySelector(".invite-result-msg");
@@ -37,6 +38,7 @@
     if (!form || !openBtn) return;
     form.hidden = !open;
     openBtn.hidden = open;
+    if (blurb) blurb.hidden = open;
     openBtn.setAttribute("aria-expanded", String(open));
     if (open) {
       const first = form.querySelector("input[name=name]");
@@ -140,6 +142,7 @@
     if (reply) showNotify("");
     if (form) form.hidden = true;
     if (openBtn) openBtn.hidden = true;
+    if (blurb) blurb.hidden = true;
   }
 
   function resetAll() {
@@ -149,6 +152,7 @@
     dropInviteOnly();
     result.hidden = true;
     if (openBtn) openBtn.hidden = false;
+    if (blurb) blurb.hidden = false;
     if (form) { form.reset(); syncElsewhere(); }
   }
 
