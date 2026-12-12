@@ -515,3 +515,17 @@ func TestInviteNotifyRejectsBadRequests(t *testing.T) {
 		t.Errorf("without push set up: got %d", rec.Code)
 	}
 }
+
+func TestInviteHintHidesWhileFormIsOpen(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	js := get(t, srv, "/static/invite.js").Body.String()
+	for _, want := range []string{
+		`document.getElementById("invite-blurb")`,
+		`if (blurb) blurb.hidden = open;`,
+		`if (blurb) blurb.hidden = false;`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("invite.js should hide the hint while the form is open: missing %q", want)
+		}
+	}
+}

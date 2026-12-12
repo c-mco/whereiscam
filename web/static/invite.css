@@ -35,7 +35,7 @@
 }
 .invite-form[hidden], .invite-field[hidden], .invite-result[hidden], .invite-reply[hidden],
 .invite-again[hidden], .invite-error[hidden], .btn-invite[hidden],
-.invite-notify[hidden], .invite-notify-btn[hidden], .invite-notify-note[hidden] { display: none; }
+.invite-notify[hidden], .invite-notify-btn[hidden], .invite-notify-note[hidden], .invite-blurb[hidden] { display: none; }
 .invite-field { display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700; color: var(--cream, #faf4eb); }
 .invite-field small { font-weight: 400; color: var(--on-olive-2, #ddd8bd); }
 .invite-form input[type=text], .invite-form select, .invite-form textarea {
