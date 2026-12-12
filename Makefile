@@ -1,4 +1,4 @@
-.PHONY: run build test clean
+.PHONY: run build test clean deploy deploy-status
 
 run:
 	go run ./cmd/api
@@ -12,3 +12,10 @@ test:
 
 clean:
 	rm -rf bin
+
+# Production deploys happen by themselves (scripts/deploy.sh via launchd). These run it by hand on stewart.
+deploy:
+	scripts/deploy.sh --force
+
+deploy-status:
+	scripts/deploy.sh --status
