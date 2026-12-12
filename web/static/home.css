@@ -360,7 +360,7 @@ a:hover {
   transform: scaleY(-1);
 }
 
-/* The coaster sits in the hole of the top loop */
+/* The icon sits in the hole of the top loop, on the board's own brown */
 .coaster-frame {
   position: absolute;
   left: 38px;
@@ -371,7 +371,7 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--cream);
+  background: transparent;
 }
 
 .coaster-frame .coaster-mug {
@@ -383,7 +383,8 @@ a:hover {
   font-family: var(--serif);
   font-size: 40px;
   line-height: 1;
-  color: var(--burnt);
+  color: var(--cream);
+  text-shadow: 2px 2px 0 var(--burnt);
   padding-top: 6px;
 }
 
