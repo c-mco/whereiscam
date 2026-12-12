@@ -235,9 +235,16 @@ if [ -n "$base" ]; then
   git -C "$T/work" push -q origin HEAD:main
   under_load run_deploy
   check "today's deploy.sh deploys it" 0 "$rc"
-  check "production reports a version (so the next deploy can hand over)" dev "$(version_on $port_main)"
+  # Before PR 18, deploy.sh built without a version, so production says "dev". Once main has the
+  # new deploy.sh, the starting point already stamps builds with their commit.
+  if git -C "$src" show "$base:scripts/deploy.sh" 2>/dev/null | grep -q 'main.version'; then
+    want_version="$head_sha"
+  else
+    want_version=dev
+  fi
+  check "production reports a version (so the next deploy can hand over)" "$want_version" "$(version_on $port_main)"
   check "recorded as deployed" "$head_sha" "$(state deployed)"
-  echo "  ..   requests failed for a few seconds during this one plain restart, as on every deploy today"
+  echo "  ..   requests failed for a few seconds during this one plain restart (the stand-in isn't loaded yet)"
 else
   say "1. skipped (no older starting point); starting from $(git -C "$src" rev-parse --short "$head_sha")"
 fi
