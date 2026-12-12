@@ -295,7 +295,7 @@ a:hover {
   position: relative;
   background: var(--brown);
   color: var(--cream-2);
-  padding: 120px 58px 164px 22px;
+  padding: 176px 58px 164px 22px;
 }
 
 /* Four nested stripes, each its own rounded "C" with the left side open */
@@ -352,28 +352,36 @@ a:hover {
   display: none;
 }
 
-/* The coaster the stripes come out of, top left */
+/* At the top left the same loop, flipped: the band drops in from the top
+   edge, crosses itself and curls round the coaster */
+.track-loop-top {
+  top: 0;
+  bottom: auto;
+  transform: scaleY(-1);
+}
+
+/* The coaster sits in the hole of the top loop */
 .coaster-frame {
   position: absolute;
-  left: 16px;
-  top: 2px;
-  width: 96px;
-  height: 96px;
+  left: 38px;
+  top: 66px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle, var(--cream) 0 29px, var(--gold) 29px 34px, var(--orange) 34px 39px, var(--burnt) 39px 44px, var(--avocado) 44px 48px);
+  background: var(--cream);
 }
 
 .coaster-frame .coaster-mug {
-  width: 44px;
-  height: 44px;
+  width: 34px;
+  height: 34px;
 }
 
 .coaster-question {
   font-family: var(--serif);
-  font-size: 46px;
+  font-size: 40px;
   line-height: 1;
   color: var(--burnt);
   padding-top: 6px;
@@ -1134,7 +1142,7 @@ a:hover {
   .hero {
     flex: 1 1 560px;
     min-width: 0;
-    padding: 154px 120px 240px 48px;
+    padding: 248px 120px 240px 48px;
   }
 
   .side-column {
@@ -1143,20 +1151,19 @@ a:hover {
   }
 
   .coaster-frame {
-    left: 48px;
-    top: 6px;
-    width: 120px;
-    height: 120px;
-    background: radial-gradient(circle, var(--cream) 0 36px, var(--gold) 36px 43px, var(--orange) 43px 49px, var(--burnt) 49px 55px, var(--avocado) 55px 60px);
+    left: 76px;
+    top: 96px;
+    width: 64px;
+    height: 64px;
   }
 
   .coaster-frame .coaster-mug {
-    width: 56px;
-    height: 56px;
+    width: 42px;
+    height: 42px;
   }
 
   .coaster-question {
-    font-size: 58px;
+    font-size: 50px;
   }
 
   .status-intro {
