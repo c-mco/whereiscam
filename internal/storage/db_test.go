@@ -327,3 +327,75 @@ func TestPruneHits(t *testing.T) {
 		t.Errorf("expected 1 remaining hit, got %d", stats.TotalHits)
 	}
 }
+
+func TestActivePushSubscriptionsKeepsRowsWithOddTimestamps(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := db.SavePushSubscription("https://fcm.googleapis.com/fcm/send/a", "p", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SavePushSubscription("https://fcm.googleapis.com/fcm/send/b", "p", "a"); err != nil {
+		t.Fatal(err)
+	}
+	// A legacy import or hand edit can leave created_at in a format the SQLite
+	// driver can't turn into a time. That device must still get alerts.
+	if _, err := db.conn.Exec("UPDATE push_subscriptions SET created_at = 'not a date' WHERE endpoint LIKE '%/a'"); err != nil {
+		t.Fatal(err)
+	}
+
+	subs, err := db.ActivePushSubscriptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subs) != 2 {
+		t.Fatalf("expected 2 active push subscriptions, got %d", len(subs))
+	}
+}
+
+func TestSubscribeEmailRejectsUndeliverableAddresses(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	for _, bad := range []string{"cam@", "@example.com", "cam", "Cam <cam@example.com>", "cam@example", "cam @example.com", "cam@example.com, other@example.com", "cam@.com", "cam@example..com"} {
+		if _, _, err := db.SubscribeEmail(bad); err == nil {
+			t.Errorf("SubscribeEmail(%q) accepted an address mail can't be delivered to", bad)
+		}
+	}
+	for _, good := range []string{"mate@example.com", "Test.Person+tag@domain.co.uk", "  cam@whereis.cam "} {
+		if _, _, err := db.SubscribeEmail(good); err != nil {
+			t.Errorf("SubscribeEmail(%q) rejected a valid address: %v", good, err)
+		}
+	}
+}
+
+func TestSubscriberByToken(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	sub, _, err := db.SubscribeEmail("mate@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := db.SubscriberByToken(sub.Token)
+	if !ok || got.Email != "mate@example.com" || !got.Active {
+		t.Fatalf("lookup by token failed: %+v %v", got, ok)
+	}
+	db.UnsubscribeEmail(sub.Token)
+	got, ok = db.SubscriberByToken(sub.Token)
+	if !ok || got.Active {
+		t.Fatalf("expected inactive subscriber after unsubscribe, got %+v %v", got, ok)
+	}
+	if _, ok := db.SubscriberByToken("nope"); ok {
+		t.Fatalf("unknown token should not be found")
+	}
+}

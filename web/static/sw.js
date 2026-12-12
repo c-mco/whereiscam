@@ -74,6 +74,41 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+// Browsers sometimes replace a push subscription (expiry, key rotation).
+// Without this the server keeps the dead endpoint and the device quietly
+// stops getting alerts while the page still says notifications are on.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil((async () => {
+    const oldSub = event.oldSubscription;
+    let newSub = event.newSubscription;
+    if (!newSub) {
+      const res = await fetch('/api/push/vapid-public-key');
+      const data = await res.json();
+      if (!data.public_key) return;
+      const padding = '='.repeat((4 - (data.public_key.length % 4)) % 4);
+      const raw = atob((data.public_key + padding).replace(/-/g, '+').replace(/_/g, '/'));
+      const key = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+      newSub = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key
+      });
+    }
+    const json = newSub.toJSON();
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } })
+    });
+    if (oldSub && oldSub.endpoint && oldSub.endpoint !== json.endpoint) {
+      await fetch('/api/push/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: oldSub.endpoint })
+      });
+    }
+  })());
+});
+
 // Notification Click Event Listener
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

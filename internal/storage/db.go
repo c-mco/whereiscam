@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,11 +203,29 @@ func generateToken() string {
 	return hex.EncodeToString(b)
 }
 
+// ValidEmail reports whether email (already normalised) is a plain address
+// that mail can actually be delivered to, e.g. not "cam@" or "Cam <cam@x.com>".
+func ValidEmail(email string) bool {
+	if email == "" || len(email) > 254 || strings.ContainsAny(email, " <>,;\"\r\n") {
+		return false
+	}
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Name != "" || !strings.EqualFold(addr.Address, email) {
+		return false
+	}
+	at := strings.LastIndex(email, "@")
+	if at < 1 {
+		return false
+	}
+	domain := email[at+1:]
+	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".") && !strings.Contains(domain, "..")
+}
+
 // SubscribeEmail adds or re-activates an email subscriber.
 // Returns subscriber, isNew flag, and error.
 func (db *DB) SubscribeEmail(rawEmail string) (Subscriber, bool, error) {
 	email := NormalizeEmail(rawEmail)
-	if email == "" || !strings.Contains(email, "@") {
+	if !ValidEmail(email) {
 		return Subscriber{}, false, fmt.Errorf("invalid email address")
 	}
 
@@ -269,6 +288,23 @@ func (db *DB) UnsubscribeEmail(token string) bool {
 	}
 	n, _ := res.RowsAffected()
 	return n > 0
+}
+
+// SubscriberByToken looks up a subscriber, active or not, by unsubscribe token.
+func (db *DB) SubscriberByToken(token string) (Subscriber, bool) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return Subscriber{}, false
+	}
+	var s Subscriber
+	var rawCreated string
+	err := db.conn.QueryRow("SELECT id, email, token, CAST(created_at AS TEXT), active FROM subscribers WHERE token = ?", token).
+		Scan(&s.ID, &s.Email, &s.Token, &rawCreated, &s.Active)
+	if err != nil {
+		return Subscriber{}, false
+	}
+	s.CreatedAt, _ = parseFlexibleTime(rawCreated)
+	return s, true
 }
 
 // ActiveSubscribers returns all active email subscribers.
@@ -362,7 +398,10 @@ func (db *DB) DeactivatePushSubscription(endpoint string) error {
 
 // ActivePushSubscriptions returns all active push subscriptions.
 func (db *DB) ActivePushSubscriptions() ([]PushSubscription, error) {
-	rows, err := db.conn.Query("SELECT id, endpoint, p256dh, auth, created_at, active FROM push_subscriptions WHERE active = 1 ORDER BY id ASC")
+	// created_at is read as text and parsed leniently: scanning it straight
+	// into time.Time fails on any odd stored format, and that used to drop the
+	// whole row, so the device silently stopped getting alerts.
+	rows, err := db.conn.Query("SELECT id, endpoint, p256dh, auth, CAST(created_at AS TEXT), active FROM push_subscriptions WHERE active = 1 ORDER BY id ASC")
 	if err != nil {
 		return nil, err
 	}
@@ -371,12 +410,14 @@ func (db *DB) ActivePushSubscriptions() ([]PushSubscription, error) {
 	var list []PushSubscription
 	for rows.Next() {
 		var p PushSubscription
-		if err := rows.Scan(&p.ID, &p.Endpoint, &p.P256DH, &p.Auth, &p.CreatedAt, &p.Active); err != nil {
+		var rawCreated sql.NullString
+		if err := rows.Scan(&p.ID, &p.Endpoint, &p.P256DH, &p.Auth, &rawCreated, &p.Active); err != nil {
 			continue
 		}
+		p.CreatedAt, _ = parseFlexibleTime(rawCreated.String)
 		list = append(list, p)
 	}
-	return list, nil
+	return list, rows.Err()
 }
 
 // ── App Settings (VAPID Keys & State) Methods ──

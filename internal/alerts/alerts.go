@@ -2,13 +2,14 @@ package alerts
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
 	"log"
 	"net/http"
-	"sync"
 	"time"
 
 	"whereis.cam/internal/storage"
@@ -16,16 +17,26 @@ import (
 
 // Service coordinates subscriber email alerts via the Resend API backed by SQLite.
 type Service struct {
-	mu              sync.Mutex
-	db              *storage.DB
-	resendAPIKey    string
-	fromEmail       string
-	baseURL         string
-	cooldownMinutes int
-	lastAlertPub    string
-	lastAlertTime   time.Time
-	httpClient      *http.Client
+	db           *storage.DB
+	resendAPIKey string
+	resendAPI    string // Resend API root, overridable in tests
+	fromEmail    string
+	baseURL      string
+	cooldown     *cooldownTracker
+	httpClient   *http.Client
+	now          func() time.Time
+	sleep        func(time.Duration)
 }
+
+const (
+	defaultResendAPI = "https://api.resend.com"
+	// alertCooldown stops the same pub being announced twice in this window.
+	alertCooldown = 3 * time.Hour
+	// resendBatchSize is the most emails Resend accepts in one batch call.
+	resendBatchSize = 100
+	// resendAttempts is how many times a batch is tried before giving up.
+	resendAttempts = 4
+)
 
 // NewService initializes the alerts service with SQLite database and Resend API.
 func NewService(db *storage.DB, resendAPIKey, fromEmail, baseURL string) (*Service, error) {
@@ -41,12 +52,15 @@ func NewService(db *storage.DB, resendAPIKey, fromEmail, baseURL string) (*Servi
 	}
 
 	s := &Service{
-		db:              db,
-		resendAPIKey:    resendAPIKey,
-		fromEmail:       fromEmail,
-		baseURL:         baseURL,
-		cooldownMinutes: 180, // 3 hours anti-spam debounce
-		httpClient:      &http.Client{Timeout: 10 * time.Second},
+		db:           db,
+		resendAPIKey: resendAPIKey,
+		resendAPI:    defaultResendAPI,
+		fromEmail:    fromEmail,
+		baseURL:      baseURL,
+		cooldown:     newCooldownTracker(db, "alert_cooldown_email", alertCooldown),
+		httpClient:   &http.Client{Timeout: 15 * time.Second},
+		now:          time.Now,
+		sleep:        time.Sleep,
 	}
 
 	return s, nil
@@ -62,7 +76,10 @@ func (s *Service) Unsubscribe(token string) bool {
 	return s.db.UnsubscribeEmail(token)
 }
 
-// ActiveSubscribers returns all active email subscribers from SQLite.
+// SubscriberByToken finds a subscriber, active or not, by unsubscribe token.
+func (s *Service) SubscriberByToken(token string) (storage.Subscriber, bool) {
+	return s.db.SubscriberByToken(token)
+}
 
 // CountActive returns the number of active email subscribers.
 func (s *Service) CountActive() int {
@@ -78,6 +95,20 @@ func (s *Service) ActiveSubscribers() []storage.Subscriber {
 	return subs
 }
 
+// UnsubscribeURL is the one-click unsubscribe link for a subscriber.
+func (s *Service) UnsubscribeURL(sub storage.Subscriber) string {
+	return fmt.Sprintf("%s/unsubscribe?token=%s", s.baseURL, sub.Token)
+}
+
+// unsubscribeHeaders lets mail apps show their own unsubscribe button and
+// unsubscribe with one POST (RFC 8058), which Gmail and Yahoo look for.
+func (s *Service) unsubscribeHeaders(sub storage.Subscriber) map[string]string {
+	return map[string]string{
+		"List-Unsubscribe":      "<" + s.UnsubscribeURL(sub) + ">",
+		"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+	}
+}
+
 // resendEmailRequest represents the JSON payload expected by Resend's REST API.
 type resendEmailRequest struct {
 	From    string            `json:"from"`
@@ -89,49 +120,84 @@ type resendEmailRequest struct {
 
 // SendEmail dispatches an HTML email via the Resend API.
 func (s *Service) SendEmail(to, subject, htmlBody string) error {
-	if s.resendAPIKey == "" {
-		log.Printf("[ALERTS] RESEND_API_KEY not configured. Simulated dispatch to %s: %s", to, subject)
-		return nil
-	}
-
-	payload := resendEmailRequest{
+	return s.sendOne(resendEmailRequest{
 		From:    s.fromEmail,
 		To:      []string{to},
 		Subject: subject,
 		HTML:    htmlBody,
-	}
+	})
+}
 
-	bodyBytes, err := json.Marshal(payload)
+func (s *Service) sendOne(email resendEmailRequest) error {
+	if s.resendAPIKey == "" {
+		log.Printf("[ALERTS] RESEND_API_KEY not configured. Simulated dispatch to %v: %s", email.To, email.Subject)
+		return nil
+	}
+	return s.postWithRetry("/emails", email, "")
+}
+
+// sendBatch sends up to resendBatchSize emails in one Resend call. The
+// idempotency key makes a retried batch safe: Resend won't send it twice.
+func (s *Service) sendBatch(emails []resendEmailRequest, idempotencyKey string) error {
+	if len(emails) == 0 {
+		return nil
+	}
+	if s.resendAPIKey == "" {
+		for _, e := range emails {
+			log.Printf("[ALERTS] RESEND_API_KEY not configured. Simulated dispatch to %v: %s", e.To, e.Subject)
+		}
+		return nil
+	}
+	return s.postWithRetry("/emails/batch", emails, idempotencyKey)
+}
+
+// postWithRetry POSTs a JSON body to Resend, retrying when Resend says to slow
+// down (429) or has a server error, so a busy moment doesn't lose an alert.
+func (s *Service) postWithRetry(path string, body interface{}, idempotencyKey string) error {
+	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
 
-	req, err := http.NewRequest("POST", "https://api.resend.com/emails", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return err
+	var lastErr error
+	for attempt := 1; attempt <= resendAttempts; attempt++ {
+		if attempt > 1 {
+			s.sleep(time.Duration(attempt-1) * time.Second)
+		}
+
+		req, err := http.NewRequest("POST", s.resendAPI+path, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+s.resendAPIKey)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "whereis.cam/1.0")
+		if idempotencyKey != "" {
+			req.Header.Set("Idempotency-Key", idempotencyKey)
+		}
+
+		resp, err := s.httpClient.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return nil
+		}
+		lastErr = fmt.Errorf("resend API error (%d): %s", resp.StatusCode, string(respBody))
+		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+			return lastErr // a bad request won't get better by retrying
+		}
 	}
-
-	req.Header.Set("Authorization", "Bearer "+s.resendAPIKey)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "whereis.cam/1.0")
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("resend API error (%d): %s", resp.StatusCode, string(respBody))
-	}
-
-	return nil
+	return lastErr
 }
 
 // SendWelcomeEmail dispatches an immediate welcome notification with a 1-click unsubscribe link.
 func (s *Service) SendWelcomeEmail(sub storage.Subscriber) {
-	unsubURL := fmt.Sprintf("%s/unsubscribe?token=%s", s.baseURL, sub.Token)
+	unsubURL := s.UnsubscribeURL(sub)
 	subject := "★ You're on Cam's Pub Radar!"
 
 	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
@@ -162,8 +228,15 @@ func (s *Service) SendWelcomeEmail(sub storage.Subscriber) {
 </body>
 </html>`, unsubURL)
 
+	email := resendEmailRequest{
+		From:    s.fromEmail,
+		To:      []string{sub.Email},
+		Subject: subject,
+		HTML:    htmlBody,
+		Headers: s.unsubscribeHeaders(sub),
+	}
 	go func() {
-		if err := s.SendEmail(sub.Email, subject, htmlBody); err != nil {
+		if err := s.sendOne(email); err != nil {
 			log.Printf("[ALERTS] Failed to send welcome email to %s: %v", sub.Email, err)
 		} else {
 			log.Printf("[ALERTS] Sent welcome email to %s", sub.Email)
@@ -171,24 +244,29 @@ func (s *Service) SendWelcomeEmail(sub storage.Subscriber) {
 	}()
 }
 
-// SendPubAlert checks debounce cooldown and broadcasts alert to all active subscribers.
-func (s *Service) SendPubAlert(pubName, arrivedAtTime, mapURL string) {
-	s.mu.Lock()
-	now := time.Now()
-	// Debounce check
-	if s.lastAlertPub == pubName && now.Sub(s.lastAlertTime) < time.Duration(s.cooldownMinutes)*time.Minute {
-		s.mu.Unlock()
-		log.Printf("[ALERTS] Skipping alert for %s (cooldown active: last sent %v ago)", pubName, now.Sub(s.lastAlertTime))
-		return
+// AlertResult reports what SendPubAlert did.
+type AlertResult struct {
+	Skipped bool // cooldown was active, nothing sent
+	Sent    int
+	Failed  int
+}
+
+// SendPubAlert checks the per-pub cooldown and emails every active subscriber.
+// It sends through Resend's batch API so a growing list doesn't trip Resend's
+// per-second rate limit (one request per subscriber all at once did, and the
+// extra subscribers silently missed the alert). It blocks until done, so
+// callers that don't want to wait should run it in a goroutine.
+func (s *Service) SendPubAlert(pubName, arrivedAtTime, mapURL string) AlertResult {
+	now := s.now()
+	if ok, last := s.cooldown.Allow(pubName, now); !ok {
+		log.Printf("[ALERTS] Skipping alert for %s (cooldown active: last sent %v ago)", pubName, now.Sub(last).Round(time.Second))
+		return AlertResult{Skipped: true}
 	}
-	s.lastAlertPub = pubName
-	s.lastAlertTime = now
-	s.mu.Unlock()
 
 	subscribers := s.ActiveSubscribers()
 	if len(subscribers) == 0 {
 		log.Printf("[ALERTS] No active subscribers to alert for %s", pubName)
-		return
+		return AlertResult{}
 	}
 
 	log.Printf("[ALERTS] Broadcasting pub alert for '%s' to %d subscribers", pubName, len(subscribers))
@@ -196,11 +274,10 @@ func (s *Service) SendPubAlert(pubName, arrivedAtTime, mapURL string) {
 	escapedPub := html.EscapeString(pubName)
 	subject := fmt.Sprintf("★ Cam is at %s!", pubName)
 
+	emails := make([]resendEmailRequest, 0, len(subscribers))
 	for _, sub := range subscribers {
-		subCopy := sub
-		go func() {
-			unsubURL := fmt.Sprintf("%s/unsubscribe?token=%s", s.baseURL, subCopy.Token)
-			htmlBody := fmt.Sprintf(`<!DOCTYPE html>
+		unsubURL := s.UnsubscribeURL(sub)
+		htmlBody := fmt.Sprintf(`<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -231,11 +308,32 @@ func (s *Service) SendPubAlert(pubName, arrivedAtTime, mapURL string) {
     </div>
   </div>
 </body>
-</html>`, escapedPub, html.EscapeString(arrivedAtTime), mapURL, escapedPub, unsubURL)
-
-			if err := s.SendEmail(subCopy.Email, subject, htmlBody); err != nil {
-				log.Printf("[ALERTS] Error sending alert to %s: %v", subCopy.Email, err)
-			}
-		}()
+</html>`, escapedPub, html.EscapeString(arrivedAtTime), html.EscapeString(mapURL), escapedPub, unsubURL)
+		emails = append(emails, resendEmailRequest{
+			From:    s.fromEmail,
+			To:      []string{sub.Email},
+			Subject: subject,
+			HTML:    htmlBody,
+			Headers: s.unsubscribeHeaders(sub),
+		})
 	}
+
+	keySum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", cooldownKey(pubName), now.Unix())))
+	keyBase := "pub-alert-" + hex.EncodeToString(keySum[:8])
+
+	var result AlertResult
+	for i := 0; i < len(emails); i += resendBatchSize {
+		end := i + resendBatchSize
+		if end > len(emails) {
+			end = len(emails)
+		}
+		chunk := emails[i:end]
+		if err := s.sendBatch(chunk, fmt.Sprintf("%s-%d", keyBase, i/resendBatchSize)); err != nil {
+			result.Failed += len(chunk)
+			log.Printf("[ALERTS] Failed to send alert batch %d (%d emails): %v", i/resendBatchSize, len(chunk), err)
+			continue
+		}
+		result.Sent += len(chunk)
+	}
+	return result
 }

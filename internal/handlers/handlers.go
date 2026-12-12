@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -182,7 +183,8 @@ func (s *Server) routes() {
 
 	// Email Alerts API
 	s.mux.HandleFunc("POST /api/alerts/subscribe", s.handleSubscribeAPI)
-	s.mux.HandleFunc("GET /unsubscribe", s.handleUnsubscribe)
+	s.mux.HandleFunc("GET /unsubscribe", s.handleUnsubscribePage)
+	s.mux.HandleFunc("POST /unsubscribe", s.handleUnsubscribe)
 
 	// Web Push API
 	s.mux.HandleFunc("GET /api/push/vapid-public-key", s.handlePushVapidKey)
@@ -512,7 +514,7 @@ func (s *Server) handleSubscribeAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req subscribeReq
-	if r.Header.Get("Content-Type") == "application/json" {
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "application/json" {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -546,30 +548,70 @@ func (s *Server) handleSubscribeAPI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
+// handleUnsubscribePage shows a confirm button rather than unsubscribing on a
+// plain GET. Mail security scanners and link previews open every link in an
+// email, and with a GET that unsubscribed, they could quietly take a person
+// off the list without them ever clicking.
+func (s *Server) handleUnsubscribePage(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
-	success := false
+	var sub storage.Subscriber
+	found := false
 	if s.alertsService != nil && token != "" {
-		success = s.alertsService.Unsubscribe(token)
+		sub, found = s.alertsService.SubscriberByToken(token)
 	}
 
+	switch {
+	case !found:
+		renderUnsubscribePage(w, http.StatusNotFound, "We couldn't find that subscription.", "The link may be incomplete. You can sign up again on the home page any time.", "")
+	case !sub.Active:
+		renderUnsubscribePage(w, http.StatusOK, "You're already unsubscribed.", "You won't get any more pub alerts. You can resubscribe any time.", "")
+	default:
+		form := fmt.Sprintf(`<form method="post" action="/unsubscribe">
+        <input type="hidden" name="token" value="%s">
+        <button type="submit" class="btn-subscribe unsub-btn">YES, UNSUBSCRIBE</button>
+      </form>`, html.EscapeString(sub.Token))
+		renderUnsubscribePage(w, http.StatusOK, "Stop Cam's pub alerts?", fmt.Sprintf("Press the button and %s won't get any more emails.", sub.Email), form)
+	}
+}
+
+// handleUnsubscribe does the unsubscribe. It serves the confirm button and
+// mail apps' one-click unsubscribe (RFC 8058), which POSTs to the same URL
+// with the token in the query string.
+func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
+	token := r.FormValue("token")
+	if s.alertsService == nil || token == "" {
+		renderUnsubscribePage(w, http.StatusBadRequest, "We couldn't find that subscription.", "The link may be incomplete. You can sign up again on the home page any time.", "")
+		return
+	}
+
+	if !s.alertsService.Unsubscribe(token) {
+		if sub, ok := s.alertsService.SubscriberByToken(token); ok && !sub.Active {
+			renderUnsubscribePage(w, http.StatusOK, "You're already unsubscribed.", "You won't get any more pub alerts. You can resubscribe any time.", "")
+			return
+		}
+		renderUnsubscribePage(w, http.StatusNotFound, "We couldn't find that subscription.", "The link may be incomplete. You can sign up again on the home page any time.", "")
+		return
+	}
+	renderUnsubscribePage(w, http.StatusOK, "You've been unsubscribed from Cam's pub alerts.", "No hard feelings. You can resubscribe any time if you change your mind.", "")
+}
+
+func renderUnsubscribePage(w http.ResponseWriter, status int, headline, subtext, extra string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	statusMsg := "You've been successfully unsubscribed from Cam's pub alerts."
-	if !success {
-		statusMsg = "Could not find your subscription or this link has expired."
-	}
-
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
 	page := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Unsubscribed - whereis.cam</title>
+  <meta name="robots" content="noindex">
+  <title>Unsubscribe - whereis.cam</title>
   <link rel="stylesheet" href="/static/style.css">
   <style>
     body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; box-sizing: border-box; }
     .unsub-box { max-width: 440px; margin: 0 auto; }
     .unsub-link { display: inline-block; margin-top: 20px; font-weight: bold; color: var(--burnt-orange); text-decoration: underline; }
+    .unsub-btn { margin-top: 16px; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -586,13 +628,13 @@ func (s *Server) handleUnsubscribe(w http.ResponseWriter, r *http.Request) {
       </div>
       <div class="status-intro" style="margin-top: 15px;">PUB RADAR ALERTS</div>
       <h1 class="pub-hero-name" style="font-size: 1.8rem; margin: 10px 0;">%s</h1>
-      <p class="pub-subtext">No hard feelings — you can resubscribe anytime if you change your mind.</p>
+      <p class="pub-subtext">%s</p>
+      %s
       <a href="/" class="unsub-link">&larr; Back to whereis.cam</a>
     </div>
   </div>
 </body>
-</html>`, statusMsg)
-
+</html>`, html.EscapeString(headline), html.EscapeString(subtext), extra)
 	_, _ = w.Write([]byte(page))
 }
 
@@ -966,7 +1008,9 @@ func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": "Pub name is required"})
 			return
 		}
-		arrivedAt := req.ArrivedAt
+		// Typed times ("4:35pm", "18:30") are tidied into the same "4:35 PM AEDT"
+		// form the radar uses, so alerts and the site read the same either way.
+		arrivedAt := pub.NormalizeClockText(req.ArrivedAt, time.Now())
 		if arrivedAt == "" {
 			arrivedAt = pub.FormatClockTime(time.Now())
 		}
