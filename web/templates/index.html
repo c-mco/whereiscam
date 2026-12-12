@@ -708,11 +708,11 @@
 </body>
 </html>
 {{define "index-locals"}}{{if .TrackedPubs}}
-      <!-- Cam's locals: tap any pub for directions. The pub Cam is at goes first. -->
+      <!-- Cam's locals, most visited first: tap any pub for directions. The pub Cam is at goes first. -->
       <section class="panel haunts-section on-dark" aria-labelledby="haunts-title">
         <div class="kicker"><span class="ring-dot" aria-hidden="true"></span><span>{{len .TrackedPubs}} {{if eq (len .TrackedPubs) 1}}pub{{else}}pubs{{end}} on the radar</span></div>
         <h2 class="panel-title haunts-header" id="haunts-title">Cam's locals</h2>
-        <p class="haunts-tagline">Tap a pub for directions.</p>
+        <p class="haunts-tagline">Most visited first. Tap a pub for directions.</p>
         <div class="pub-chips">
           {{- $here := ""}}{{if and .AtPub .Pub}}{{$here = .Pub.Name}}{{end}}
           {{- range .TrackedPubs}}{{if and $here (eq .Name $here)}}

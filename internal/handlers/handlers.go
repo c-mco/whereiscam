@@ -63,6 +63,10 @@ type Server struct {
 	loginFailures map[string]*loginFailure
 	signupCounts  map[string]*loginFailure
 
+	// visitDays holds, for each pub, the days Cam was recorded there.
+	visitMu   sync.Mutex
+	visitDays map[string]map[string]bool
+
 	// alertsInFlight tracks email and push sends started in the background,
 	// so shutdown can let them finish instead of cutting a send off halfway.
 	alertsInFlight sync.WaitGroup
@@ -140,6 +144,7 @@ func NewServer(hassClient *homeassistant.Client, detector *pub.Detector, alertsS
 		pubLeaveGrace: defaultPubLeaveGrace,
 		now:           time.Now,
 	}
+	s.loadVisits()
 
 	s.routes()
 	return s, nil
@@ -480,6 +485,7 @@ func (s *Server) checkPubTransition(status pub.Status) {
 		s.pendingPub = ""
 		s.lastPubState = true
 		s.lastPubName = name
+		s.recordVisit(name, now)
 		mapURL := ""
 		if status.Directions != nil {
 			mapURL = status.Directions.GoogleMaps
@@ -585,6 +591,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	status.TrackedPubs = s.orderByVisits(status.TrackedPubs)
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	view := indexView{Status: status, Invite: s.inviteViewFor(status)}
 	if err := s.tmpl.Execute(w, view); err != nil {
@@ -605,6 +613,8 @@ func (s *Server) handleStatusAPI(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
+	status.TrackedPubs = s.orderByVisits(status.TrackedPubs)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -1215,6 +1225,7 @@ func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": err.Error()})
 			return
 		}
+		s.recordVisit(req.PubName, time.Now())
 
 		if req.Notify {
 			mapURL := fmt.Sprintf("https://www.google.com/maps/search/?api=1&query=%s", url.QueryEscape(req.PubName+" Brunswick"))
