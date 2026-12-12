@@ -79,6 +79,11 @@ type Server struct {
 	inviteKey      []byte
 	invitesTmpl    *template.Template
 	inviteMu       sync.Mutex
+
+	// Which build this is, and whether it runs the background work
+	// (release.go).
+	build   Build
+	leading func() bool
 }
 
 const (
@@ -161,6 +166,9 @@ func (s *Server) SetTrustedProxies(tp *netutil.TrustedProxies) {
 
 // Handler returns the HTTP handler for the server.
 func (s *Server) Handler() http.Handler {
+	if s.build.Prerelease {
+		return prereleaseGuard(s.mux)
+	}
 	return s.mux
 }
 
@@ -560,23 +568,28 @@ func (s *Server) WaitForAlerts(ctx context.Context) bool {
 
 // StartBackgroundPoller periodically checks status to trigger email & push alerts autonomously.
 func (s *Server) StartBackgroundPoller(ctx context.Context, interval time.Duration) {
+	go s.RunBackgroundPoller(ctx, interval)
+}
+
+// RunBackgroundPoller is StartBackgroundPoller without the goroutine: it
+// returns once ctx has ended and no check is half done, so the copy taking
+// over the background work never overlaps with this one.
+func (s *Server) RunBackgroundPoller(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
-	go func() {
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				states, err := s.hassClient.FetchAllStates(ctx, false)
-				if err != nil {
-					continue
-				}
-				status := s.detector.Detect(states)
-				s.checkPubTransition(status)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			states, err := s.hassClient.FetchAllStates(ctx, false)
+			if err != nil || ctx.Err() != nil {
+				continue
 			}
+			status := s.detector.Detect(states)
+			s.checkPubTransition(status)
 		}
-	}()
+	}
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -600,7 +613,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	// The invite part of the page is per visitor (their shouts left), so no
 	// shared cache may keep it.
 	w.Header().Set("Cache-Control", "private, no-cache")
-	view := indexView{Status: status, Invite: s.inviteViewFor(r, status)}
+	view := indexView{Status: status, Invite: s.inviteViewFor(r, status), Build: s.build}
 	if err := s.tmpl.Execute(w, view); err != nil {
 		log.Printf("template execution error: %v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -913,12 +926,6 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true})
-}
-
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
 // ── Cam's Dashboard & Admin Control Handlers ──

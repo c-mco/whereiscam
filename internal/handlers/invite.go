@@ -143,6 +143,7 @@ func (s *Server) shoutsBackAt(ip string, now time.Time) time.Time {
 type indexView struct {
 	pub.Status
 	Invite inviteView
+	Build  Build
 }
 
 // inviteMode says whether the invite button shows for this status, and which
