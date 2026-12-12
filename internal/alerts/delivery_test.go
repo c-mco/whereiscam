@@ -253,3 +253,45 @@ func TestPushKeysKeptAcrossRestarts(t *testing.T) {
 		t.Fatalf("VAPID key changed between restarts; every browser would stop getting pushes")
 	}
 }
+
+func TestSignupSendsConfirmLinkNotAlerts(t *testing.T) {
+	db := openTestDB(t)
+	var mu sync.Mutex
+	var got []resendEmailRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var e resendEmailRequest
+		_ = json.NewDecoder(r.Body).Decode(&e)
+		mu.Lock()
+		got = append(got, e)
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"id":"x"}`)
+	}))
+	defer srv.Close()
+	svc := newTestService(t, db, srv.URL)
+
+	req, err := svc.RequestSignup("mate@example.com")
+	if err != nil || req.ConfirmToken == "" {
+		t.Fatalf("signup failed: %+v %v", req, err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || got[0].To[0] != "mate@example.com" {
+		t.Fatalf("expected one confirm email, got %+v", got)
+	}
+	if !strings.Contains(got[0].HTML, "https://whereis.cam/confirm?token="+req.ConfirmToken) {
+		t.Errorf("confirm email has no confirm link")
+	}
+	if svc.CountActive() != 0 {
+		t.Errorf("signup is getting alerts before confirming")
+	}
+}

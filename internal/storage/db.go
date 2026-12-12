@@ -22,6 +22,8 @@ type Subscriber struct {
 	Token     string    `json:"token"`
 	CreatedAt time.Time `json:"created_at"`
 	Active    bool      `json:"active"`
+	// Pending is true for a signup that hasn't clicked its confirm link yet.
+	Pending bool `json:"pending"`
 }
 
 // PushSubscription represents a Web Push device registration.
@@ -133,6 +135,10 @@ func (db *DB) migrate() error {
 		return err
 	}
 
+	if err := db.migrateConfirmColumns(); err != nil {
+		return err
+	}
+
 	// Auto-normalize legacy timestamp formats in subscribers table
 	rows, err := db.conn.Query("SELECT id, CAST(created_at AS TEXT) FROM subscribers")
 	if err == nil {
@@ -157,6 +163,49 @@ func (db *DB) migrate() error {
 	}
 
 	return nil
+}
+
+// migrateConfirmColumns adds the columns for confirm-by-email signups. When
+// they're first added, everyone already active counts as confirmed, so
+// existing subscribers keep getting alerts without being asked again.
+func (db *DB) migrateConfirmColumns() error {
+	rows, err := db.conn.Query("PRAGMA table_info(subscribers)")
+	if err != nil {
+		return err
+	}
+	has := map[string]bool{}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		has[name] = true
+	}
+	rows.Close()
+	if has["confirmed_at"] {
+		return nil
+	}
+
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		"ALTER TABLE subscribers ADD COLUMN confirmed_at DATETIME",
+		"ALTER TABLE subscribers ADD COLUMN confirm_token TEXT",
+		"ALTER TABLE subscribers ADD COLUMN confirm_sent_at DATETIME",
+		"UPDATE subscribers SET confirmed_at = created_at WHERE active = 1",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_confirm_token ON subscribers(confirm_token)",
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("migrate confirm columns: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // parseFlexibleTime parses various legacy and standard datetime formats.
@@ -221,7 +270,10 @@ func ValidEmail(email string) bool {
 	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".") && !strings.Contains(domain, "..")
 }
 
-// SubscribeEmail adds or re-activates an email subscriber.
+// SubscribeEmail adds or re-activates an email subscriber straight away,
+// with no confirm step. Signups from the website go through
+// RequestSubscription and ConfirmSubscription instead; this is for imports,
+// admin use and tests.
 // Returns subscriber, isNew flag, and error.
 func (db *DB) SubscribeEmail(rawEmail string) (Subscriber, bool, error) {
 	email := NormalizeEmail(rawEmail)
@@ -243,8 +295,8 @@ func (db *DB) SubscribeEmail(rawEmail string) (Subscriber, bool, error) {
 		token := generateToken()
 		now := time.Now()
 		res, err := db.conn.Exec(
-			"INSERT INTO subscribers (email, token, created_at, active) VALUES (?, ?, ?, 1)",
-			email, token, now.Format(time.RFC3339),
+			"INSERT INTO subscribers (email, token, created_at, active, confirmed_at) VALUES (?, ?, ?, 1, ?)",
+			email, token, now.Format(time.RFC3339), now.Format(time.RFC3339),
 		)
 		if err != nil {
 			return Subscriber{}, false, err
@@ -263,7 +315,7 @@ func (db *DB) SubscribeEmail(rawEmail string) (Subscriber, bool, error) {
 
 	// Existing subscriber
 	if !sub.Active {
-		_, err := db.conn.Exec("UPDATE subscribers SET active = 1, unsubscribed_at = NULL WHERE id = ?", sub.ID)
+		_, err := db.conn.Exec("UPDATE subscribers SET active = 1, unsubscribed_at = NULL, confirmed_at = ?, confirm_token = NULL WHERE id = ?", time.Now().Format(time.RFC3339), sub.ID)
 		if err != nil {
 			return Subscriber{}, false, err
 		}
@@ -272,6 +324,124 @@ func (db *DB) SubscribeEmail(rawEmail string) (Subscriber, bool, error) {
 	}
 
 	return sub, false, nil
+}
+
+// ConfirmLinkTTL is how long a confirm link works after it's sent.
+const ConfirmLinkTTL = 7 * 24 * time.Hour
+
+// ConfirmResendGap is the shortest gap between two confirm emails to the same
+// address, so the signup form can't be used to flood someone's inbox.
+const ConfirmResendGap = 10 * time.Minute
+
+// SignupRequest says what RequestSubscription did.
+type SignupRequest struct {
+	Subscriber    Subscriber
+	ConfirmToken  string // set when a confirm email should go out
+	AlreadyActive bool   // the address is already confirmed and getting alerts
+}
+
+// RequestSubscription records a signup from the website. The address doesn't
+// get alerts until someone clicks the confirm link sent to it, so nobody can
+// sign up an address that isn't theirs. ConfirmToken is empty when no email
+// should be sent: the address is already active, or a confirm email went to
+// it less than ConfirmResendGap ago.
+func (db *DB) RequestSubscription(rawEmail string, now time.Time) (SignupRequest, error) {
+	email := NormalizeEmail(rawEmail)
+	if !ValidEmail(email) {
+		return SignupRequest{}, fmt.Errorf("invalid email address")
+	}
+
+	var sub Subscriber
+	var rawCreated string
+	var sentAt sql.NullString
+	err := db.conn.QueryRow(
+		"SELECT id, email, token, CAST(created_at AS TEXT), active, CAST(confirm_sent_at AS TEXT) FROM subscribers WHERE email = ?", email,
+	).Scan(&sub.ID, &sub.Email, &sub.Token, &rawCreated, &sub.Active, &sentAt)
+	confirmToken := generateToken()
+	stamp := now.Format(time.RFC3339)
+
+	if err == sql.ErrNoRows {
+		token := generateToken()
+		res, err := db.conn.Exec(
+			"INSERT INTO subscribers (email, token, created_at, active, confirm_token, confirm_sent_at) VALUES (?, ?, ?, 0, ?, ?)",
+			email, token, stamp, confirmToken, stamp,
+		)
+		if err != nil {
+			return SignupRequest{}, err
+		}
+		id, _ := res.LastInsertId()
+		return SignupRequest{
+			Subscriber:   Subscriber{ID: id, Email: email, Token: token, CreatedAt: now, Pending: true},
+			ConfirmToken: confirmToken,
+		}, nil
+	} else if err != nil {
+		return SignupRequest{}, err
+	}
+	sub.CreatedAt, _ = parseFlexibleTime(rawCreated)
+
+	if sub.Active {
+		return SignupRequest{Subscriber: sub, AlreadyActive: true}, nil
+	}
+	sub.Pending = true
+	if sentAt.Valid {
+		if last, err := parseFlexibleTime(sentAt.String); err == nil && now.Sub(last) < ConfirmResendGap {
+			return SignupRequest{Subscriber: sub}, nil
+		}
+	}
+	// A new link replaces any earlier one. confirmed_at is cleared so a
+	// person who unsubscribed has to confirm again before alerts restart.
+	if _, err := db.conn.Exec(
+		"UPDATE subscribers SET confirm_token = ?, confirm_sent_at = ?, confirmed_at = NULL WHERE id = ?",
+		confirmToken, stamp, sub.ID,
+	); err != nil {
+		return SignupRequest{}, err
+	}
+	return SignupRequest{Subscriber: sub, ConfirmToken: confirmToken}, nil
+}
+
+// PendingByConfirmToken finds the signup a confirm link belongs to, if the
+// link is still valid.
+func (db *DB) PendingByConfirmToken(confirmToken string, now time.Time) (Subscriber, bool) {
+	if confirmToken == "" {
+		return Subscriber{}, false
+	}
+	var s Subscriber
+	var rawCreated, rawSent string
+	err := db.conn.QueryRow(
+		"SELECT id, email, token, CAST(created_at AS TEXT), active, CAST(confirm_sent_at AS TEXT) FROM subscribers WHERE confirm_token = ?", confirmToken,
+	).Scan(&s.ID, &s.Email, &s.Token, &rawCreated, &s.Active, &rawSent)
+	if err != nil {
+		return Subscriber{}, false
+	}
+	sent, err := parseFlexibleTime(rawSent)
+	if err != nil || now.Sub(sent) > ConfirmLinkTTL {
+		return Subscriber{}, false
+	}
+	s.CreatedAt, _ = parseFlexibleTime(rawCreated)
+	s.Pending = !s.Active
+	return s, true
+}
+
+// ConfirmSubscription turns a pending signup into an active subscriber. Each
+// link works once, so an old confirm email can't restart alerts after the
+// person unsubscribes.
+func (db *DB) ConfirmSubscription(confirmToken string, now time.Time) (Subscriber, bool) {
+	s, ok := db.PendingByConfirmToken(confirmToken, now)
+	if !ok {
+		return Subscriber{}, false
+	}
+	res, err := db.conn.Exec(
+		"UPDATE subscribers SET active = 1, confirmed_at = ?, unsubscribed_at = NULL, confirm_token = NULL WHERE id = ? AND confirm_token = ?",
+		now.Format(time.RFC3339), s.ID, confirmToken,
+	)
+	if err != nil {
+		return Subscriber{}, false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Subscriber{}, false
+	}
+	s.Active, s.Pending = true, false
+	return s, true
 }
 
 // UnsubscribeEmail marks a subscriber as inactive by their unique unsubscribe token.
@@ -336,7 +506,7 @@ func (db *DB) AllSubscribers(limit, offset int) ([]Subscriber, error) {
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := db.conn.Query("SELECT id, email, token, CAST(created_at AS TEXT), active FROM subscribers ORDER BY id DESC LIMIT ? OFFSET ?", limit, offset)
+	rows, err := db.conn.Query("SELECT id, email, token, CAST(created_at AS TEXT), active, (active = 0 AND confirmed_at IS NULL AND confirm_token IS NOT NULL) FROM subscribers ORDER BY id DESC LIMIT ? OFFSET ?", limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +516,7 @@ func (db *DB) AllSubscribers(limit, offset int) ([]Subscriber, error) {
 	for rows.Next() {
 		var s Subscriber
 		var rawCreated string
-		if err := rows.Scan(&s.ID, &s.Email, &s.Token, &rawCreated, &s.Active); err != nil {
+		if err := rows.Scan(&s.ID, &s.Email, &s.Token, &rawCreated, &s.Active, &s.Pending); err != nil {
 			continue
 		}
 		s.CreatedAt, _ = parseFlexibleTime(rawCreated)

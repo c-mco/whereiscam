@@ -714,6 +714,8 @@
                 <td>
                   {{if .Active}}
                     <span style="color: #164e28; font-weight: 700;">Active</span>
+                  {{else if .Pending}}
+                    <span style="color: #5a4a3a;">Waiting to confirm</span>
                   {{else}}
                     <span style="color: #8c5b05;">Unsubscribed</span>
                   {{end}}

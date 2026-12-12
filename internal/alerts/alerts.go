@@ -66,9 +66,38 @@ func NewService(db *storage.DB, resendAPIKey, fromEmail, baseURL string) (*Servi
 	return s, nil
 }
 
-// Subscribe registers an email address in the database.
+// Subscribe adds an email address straight away, with no confirm step. The
+// website's signup form uses RequestSignup instead.
 func (s *Service) Subscribe(email string) (storage.Subscriber, bool, error) {
 	return s.db.SubscribeEmail(email)
+}
+
+// RequestSignup records a signup from the website and emails a confirm link.
+// The address gets no alerts until that link is clicked.
+func (s *Service) RequestSignup(email string) (storage.SignupRequest, error) {
+	req, err := s.db.RequestSubscription(email, s.now())
+	if err != nil {
+		return req, err
+	}
+	if req.ConfirmToken != "" {
+		s.SendConfirmEmail(req.Subscriber, req.ConfirmToken)
+	}
+	return req, nil
+}
+
+// PendingSignup finds the signup a confirm link belongs to.
+func (s *Service) PendingSignup(confirmToken string) (storage.Subscriber, bool) {
+	return s.db.PendingByConfirmToken(confirmToken, s.now())
+}
+
+// ConfirmSignup activates the signup a confirm link belongs to.
+func (s *Service) ConfirmSignup(confirmToken string) (storage.Subscriber, bool) {
+	return s.db.ConfirmSubscription(confirmToken, s.now())
+}
+
+// ConfirmURL is the link that turns a signup into an active subscription.
+func (s *Service) ConfirmURL(confirmToken string) string {
+	return fmt.Sprintf("%s/confirm?token=%s", s.baseURL, confirmToken)
 }
 
 // Unsubscribe deactivates a subscription using their token.
@@ -195,10 +224,10 @@ func (s *Service) postWithRetry(path string, body interface{}, idempotencyKey st
 	return lastErr
 }
 
-// SendWelcomeEmail dispatches an immediate welcome notification with a 1-click unsubscribe link.
-func (s *Service) SendWelcomeEmail(sub storage.Subscriber) {
-	unsubURL := s.UnsubscribeURL(sub)
-	subject := "★ You're on Cam's Pub Radar!"
+// SendConfirmEmail sends the link that starts alerts for a new signup.
+func (s *Service) SendConfirmEmail(sub storage.Subscriber, confirmToken string) {
+	confirmURL := html.EscapeString(s.ConfirmURL(confirmToken))
+	subject := "Confirm your whereis.cam pub alerts"
 
 	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
 <html>
@@ -210,36 +239,34 @@ func (s *Service) SendWelcomeEmail(sub storage.Subscriber) {
   .crest { font-size: 13px; font-weight: bold; letter-spacing: 0.15em; text-transform: uppercase; color: #543420; margin-bottom: 16px; }
   .title { font-family: Georgia, serif; font-size: 26px; color: #231309; margin: 0 0 14px; font-weight: bold; }
   .desc { font-size: 15px; line-height: 1.5; color: #3c2214; margin-bottom: 22px; }
-  .badge { display: inline-block; background: #e5a823; color: #231309; font-weight: bold; padding: 8px 16px; border-radius: 20px; font-size: 13px; border: 2px solid #231309; margin-bottom: 20px; }
+  .btn { display: inline-block; background: #e5a823; color: #231309; font-weight: bold; padding: 12px 22px; border-radius: 24px; font-size: 15px; border: 2px solid #231309; text-decoration: none; }
   .footer { margin-top: 24px; font-size: 12px; color: #754c30; }
-  .footer a { color: #ba3f0c; text-decoration: underline; }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="crest">★ whereis.cam ★</div>
-    <div class="badge">RADAR ARMED & READY</div>
-    <div class="title">You're on the list!</div>
-    <p class="desc">The moment Cam drops in for a pint at any pub, you'll be the first to know so you can pull up a stool and say g'day.</p>
+    <div class="title">One click and you're on the list</div>
+    <p class="desc">Confirm this address and you'll hear the moment Cam drops in for a pint, so you can pull up a stool and say g'day.</p>
+    <a class="btn" href="%s">CONFIRM MY EMAIL</a>
     <div class="footer">
-      <p>Sent from whereis.cam &bull; <a href="%s">Unsubscribe anytime</a></p>
+      <p>Didn't sign up? Ignore this email and you won't hear from us again. The link works for 7 days.</p>
     </div>
   </div>
 </body>
-</html>`, unsubURL)
+</html>`, confirmURL)
 
 	email := resendEmailRequest{
 		From:    s.fromEmail,
 		To:      []string{sub.Email},
 		Subject: subject,
 		HTML:    htmlBody,
-		Headers: s.unsubscribeHeaders(sub),
 	}
 	go func() {
 		if err := s.sendOne(email); err != nil {
-			log.Printf("[ALERTS] Failed to send welcome email to %s: %v", sub.Email, err)
+			log.Printf("[ALERTS] Failed to send confirm email to %s: %v", sub.Email, err)
 		} else {
-			log.Printf("[ALERTS] Sent welcome email to %s", sub.Email)
+			log.Printf("[ALERTS] Sent confirm email to %s", sub.Email)
 		}
 	}()
 }
