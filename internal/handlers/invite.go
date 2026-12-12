@@ -14,7 +14,6 @@ import (
 	"log"
 	"math"
 	"mime"
-	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -121,23 +120,6 @@ func shoutsBackIn(at, now time.Time) string {
 	return fmt.Sprintf("%d minutes", mins)
 }
 
-// inviteSender is the address the per-sender invite limit counts against.
-// On stewart the app sits behind nginx in Docker, so the proxy-aware ClientIP
-// comes back as the Docker gateway (172.18.0.1) for every visitor, and they'd
-// all share one count. When that happens and Cloudflare has told us who the
-// visitor is, use that instead. The header can be faked by anyone who reaches
-// nginx without going through Cloudflare, which would only dodge this limit;
-// the daily cap still holds.
-func (s *Server) inviteSender(r *http.Request) string {
-	ip := s.trustedProxies.ClientIP(r)
-	if parsed := net.ParseIP(ip); parsed != nil && (parsed.IsPrivate() || parsed.IsLoopback()) {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(cf) != nil {
-			return cf
-		}
-	}
-	return ip
-}
-
 // shoutsBackAt says when the sender at ip gets an invite back, or the zero
 // time if they still have one this hour.
 func (s *Server) shoutsBackAt(ip string, now time.Time) time.Time {
@@ -206,7 +188,7 @@ func (s *Server) inviteViewFor(r *http.Request, status pub.Status) inviteView {
 	}
 	now := s.now()
 	day, _ := s.store.CountInvitesSince(now.Add(-24*time.Hour), "")
-	backAt := s.shoutsBackAt(s.inviteSender(r), now)
+	backAt := s.shoutsBackAt(s.trustedProxies.ClientIP(r), now)
 	backIn := ""
 	if !backAt.IsZero() {
 		backIn = shoutsBackIn(backAt, now)
@@ -342,7 +324,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, sentAnyway)
 		return
 	}
-	ip := s.inviteSender(r)
+	ip := s.trustedProxies.ClientIP(r)
 	if s.store.InviteIPBlocked(ip) {
 		writeJSON(w, http.StatusOK, sentAnyway)
 		return
@@ -510,6 +492,14 @@ func replyText(inv storage.Invite) string {
 	return ""
 }
 
+// camIsAt says whether Cam is at the named pub right now. Once he's turned up
+// where he said he was heading, his "on my way" answer has done its job: the
+// page's own hero says where he is, so the visitor's card can go.
+func (s *Server) camIsAt(r *http.Request, pubName string) bool {
+	status, err := s.getStatus(r)
+	return err == nil && status.AtPub && status.Pub != nil && strings.EqualFold(status.Pub.Name, pubName)
+}
+
 func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
 		jsonError(w, http.StatusServiceUnavailable, "Invites are switched off right now.")
@@ -527,6 +517,7 @@ func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
 		body["reply"] = inv.Reply
 		body["reply_text"] = replyText(inv)
 		body["replied_at"] = pub.FormatClockTime(inv.RepliedAt)
+		body["arrived"] = inv.Reply == replyOnMyWay && s.camIsAt(r, inv.PubName)
 	}
 	writeJSON(w, http.StatusOK, body)
 }
