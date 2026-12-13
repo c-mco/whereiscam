@@ -492,12 +492,78 @@ func replyText(inv storage.Invite) string {
 	return ""
 }
 
+// inviteNightEndsHour is when a night at the pub is over, in Melbourne time.
+// An invite and its answer are about that night, so the visitor's card goes
+// once it's over, whatever the answer was.
+const inviteNightEndsHour = 5
+
+// inviteNightEnds is 5 AM Melbourne time after the invite was sent: the end
+// of the night it was for. "Later today" runs out then too.
+func inviteNightEnds(sent time.Time) time.Time {
+	local := sent.In(visitZone)
+	end := time.Date(local.Year(), local.Month(), local.Day(), inviteNightEndsHour, 0, 0, 0, visitZone)
+	if !end.After(local) {
+		end = end.AddDate(0, 0, 1)
+	}
+	return end
+}
+
 // camIsAt says whether Cam is at the named pub right now. Once he's turned up
 // where he said he was heading, his "on my way" answer has done its job: the
 // page's own hero says where he is, so the visitor's card can go.
 func (s *Server) camIsAt(r *http.Request, pubName string) bool {
-	status, err := s.getStatus(r)
+	status, err := s.liveStatus(r)
 	return err == nil && status.AtPub && status.Pub != nil && strings.EqualFold(status.Pub.Name, pubName)
+}
+
+// camHasLeft says whether Cam's "come join me at pubName" answer has stopped
+// being true. It goes by what the public page shows, so it never says more
+// than the page does:
+//   - Home Assistant can't be reached: we can't tell, so the answer stands.
+//   - The page shows him at that pub: it stands.
+//   - The page shows him at another pub, or a secret pint mode is on: it's
+//     over, because the card would otherwise tell this visitor where he is
+//     when the page won't.
+//   - The page shows him at no pub: it's over once he's been gone for the
+//     leave grace the arrival alerts use (pubLeaveGrace), so a GPS blip
+//     doesn't wipe it.
+func (s *Server) camHasLeft(r *http.Request, pubName string) bool {
+	if strings.TrimSpace(pubName) == "" {
+		return true
+	}
+	status, err := s.liveStatus(r)
+	if err != nil || status.Offline {
+		return false
+	}
+	if status.AtPub {
+		return status.Pub == nil || !strings.EqualFold(status.Pub.Name, pubName)
+	}
+	if override, err := s.store.GetOverrideState(); err == nil && override.Mode != "" && override.Mode != "none" {
+		return true
+	}
+	// The background poller holds him at the pub until he's been away for
+	// pubLeaveGrace.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !(s.lastPubState && strings.EqualFold(s.lastPubName, pubName))
+}
+
+// inviteCardDone says whether what the visitor's card says has stopped being
+// true, so the page should drop it and offer the invite button again.
+//   - Waiting, or "can't make it": at the end of the night.
+//   - On my way: once he's at that pub, or at the end of the night.
+//   - Come join me: once he's left that pub, or at the end of the night.
+func (s *Server) inviteCardDone(r *http.Request, inv storage.Invite) bool {
+	if !s.now().Before(inviteNightEnds(inv.CreatedAt)) {
+		return true
+	}
+	switch inv.Reply {
+	case replyOnMyWay:
+		return s.camIsAt(r, inv.PubName)
+	case replyComeToMe:
+		return s.camHasLeft(r, inv.ReplyPub)
+	}
+	return false
 }
 
 func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
@@ -510,14 +576,20 @@ func (s *Server) handleInviteStatus(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusNotFound, "That invite has expired.")
 		return
 	}
+	// done: the card has stopped being true (see inviteCardDone), so the page
+	// drops it. Nothing else is sent then, so a stale answer can't leak where
+	// Cam is.
+	if s.inviteCardDone(r, inv) {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "status": "done", "done": true})
+		return
+	}
 	body := map[string]interface{}{"success": true, "status": "waiting", "pub": inv.PubName,
-		"notify": inv.PushEndpoint != ""}
+		"notify": inv.PushEndpoint != "", "done": false}
 	if inv.Replied() {
 		body["status"] = "replied"
 		body["reply"] = inv.Reply
 		body["reply_text"] = replyText(inv)
 		body["replied_at"] = pub.FormatClockTime(inv.RepliedAt)
-		body["arrived"] = inv.Reply == replyOnMyWay && s.camIsAt(r, inv.PubName)
 	}
 	writeJSON(w, http.StatusOK, body)
 }

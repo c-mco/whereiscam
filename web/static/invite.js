@@ -26,6 +26,7 @@
   const notifyBtn = notifyWrap && notifyWrap.querySelector(".invite-notify-btn");
   const notifyNote = notifyWrap && notifyWrap.querySelector(".invite-notify-note");
   let pollTimer = null;
+  let shownReply = "";
 
   // A push subscription made only to hear Cam's answer is marked, so the pub
   // alerts code (and the service worker) never quietly sign it up for alerts,
@@ -181,6 +182,7 @@
 
   function resetAll() {
     stopPolling();
+    shownReply = "";
     save(null);
     showNotify("");
     dropInviteOnly();
@@ -202,15 +204,19 @@
       const res = await fetch("/api/invite/" + encodeURIComponent(s.token), { cache: "no-store" });
       if (res.status === 404) { resetAll(); return; }
       const data = await res.json();
-      if (data.status === "replied" && data.arrived) {
-        // He's turned up where he said he was heading, and the page says so,
-        // so "on his way" is old news: drop the card and go back to the start.
-        stopPolling();
+      if (data.done) {
+        // What the card says has stopped being true: he's turned up where he
+        // said he was heading, left the pub he asked them to, or the night's
+        // over. Drop it and go back to the start.
         resetAll();
       } else if (data.status === "replied") {
-        stopPolling();
-        showResult("Cam answered at " + data.replied_at + ":", data.reply_text);
-        dropInviteOnly();
+        // Keep checking: the answer can still go stale (he leaves the pub).
+        const shown = data.replied_at + "|" + data.reply_text;
+        if (shownReply !== shown) {
+          shownReply = shown;
+          showResult("Cam answered at " + data.replied_at + ":", data.reply_text);
+          dropInviteOnly();
+        }
       } else if (!notifyBtn || !notifyBtn.disabled) {
         showNotify(data.notify ? "on" : "offer");
       }
