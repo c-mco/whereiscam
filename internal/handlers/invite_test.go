@@ -715,7 +715,7 @@ func TestOnMyWayAnswerDropsOnceCamArrives(t *testing.T) {
 		_ = json.Unmarshal(get(t, srv, "/api/invite/"+token).Body.Bytes(), &body)
 		return body
 	}
-	if body := status(); body["status"] != "replied" || body["arrived"] != false {
+	if body := status(); body["status"] != "replied" || body["done"] != false {
 		t.Errorf("while he's still on his way the answer should stand, got %v", body)
 	}
 
@@ -725,12 +725,12 @@ func TestOnMyWayAnswerDropsOnceCamArrives(t *testing.T) {
 	}
 	t.Cleanup(mockHA.Close)
 	srv.hassClient = atVic.hassClient
-	if body := status(); body["status"] != "replied" || body["arrived"] != true {
+	if body := status(); body["done"] != true {
 		t.Errorf("once Cam's at The Vic the on-my-way answer is done, got %v", body)
 	}
 
 	js := get(t, srv, "/static/invite.js").Body.String()
-	if !strings.Contains(js, `data.status === "replied" && data.arrived`) || !strings.Contains(js, "resetAll();") {
+	if !strings.Contains(js, "if (data.done) {") || !strings.Contains(js, "resetAll();") {
 		t.Error("the page should drop the answer card when Cam has arrived")
 	}
 }
