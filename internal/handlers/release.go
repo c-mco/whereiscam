@@ -10,7 +10,7 @@ type Build struct {
 	// Version is the git commit the binary was built from ("dev" locally).
 	Version string
 	// Prerelease is true for the copy at pr.whereis.cam: its own database,
-	// no alerts, no sign-ups, a banner, and hidden from search engines.
+	// no alerts, no sign-ups and a banner. Both copies are hidden from search.
 	Prerelease bool
 }
 
@@ -65,18 +65,30 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// prereleaseGuard wraps the whole site on pr.whereis.cam. Everything that
-// would reach a person (sign-ups, push, invites, test alerts) is a POST, so
-// pre-release refuses every request that isn't a read. It also keeps search
-// engines out.
-func prereleaseGuard(next http.Handler) http.Handler {
+// robotsTag goes on every response, production and pre-release alike.
+const robotsTag = "noindex, nofollow, noarchive"
+
+// hideFromSearch wraps the whole site. The page shows where Cam is, so it
+// stays out of search engines and archives: every response says noindex, and
+// robots.txt asks crawlers to stay away.
+func hideFromSearch(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("X-Robots-Tag", robotsTag)
 		if r.URL.Path == "/robots.txt" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
 			_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// prereleaseGuard wraps the whole site on pr.whereis.cam. Everything that
+// would reach a person (sign-ups, push, invites, test alerts) is a POST, so
+// pre-release refuses every request that isn't a read.
+func prereleaseGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)

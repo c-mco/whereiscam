@@ -285,7 +285,10 @@ pr_page="$(curl -fsS "http://127.0.0.1:$port_pr/")"
 prod_page="$(curl -fsS "http://127.0.0.1:$port_nginx/")"
 case "$pr_page" in *prerelease-banner*) pass "pre-release banner" ;; *) bad "pre-release banner" ;; esac
 case "$pr_page" in *'content="noindex'*) pass "pre-release noindex meta" ;; *) bad "pre-release noindex meta" ;; esac
-case "$prod_page" in *prerelease-banner*|*noindex*) bad "pre-release marks on production" ;; *) pass "no pre-release marks on production" ;; esac
+case "$prod_page" in *prerelease-banner*) bad "pre-release banner on production" ;; *) pass "no pre-release banner on production" ;; esac
+# Production stays out of search too (the page shows where Cam is).
+case "$prod_page" in *'content="noindex'*) pass "production noindex meta" ;; *) bad "production noindex meta" ;; esac
+check "production robots.txt" "Disallow: /" "$(curl -fsS "http://127.0.0.1:$port_nginx/robots.txt" | sed -n 2p)"
 check "pre-release DB has no subscribers" 0 "$(sqlite3 "$app/data/prerelease/whereiscam.db" 'SELECT COUNT(*) FROM subscribers')"
 check "production DB keeps its subscriber" 1 "$(sqlite3 "$app/data/whereiscam.db" 'SELECT COUNT(*) FROM subscribers')"
 check_grep "stand-in waited for the lock while the old copy ran" "another copy runs the background work" "$app/logs/standin.err.log"

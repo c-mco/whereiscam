@@ -6,7 +6,7 @@
   <title>{{if .Build.Prerelease}}[Pre-release] {{end}}{{if .AtPub}}Cam is at {{ .Pub.Name }}! - whereis.cam{{else}}Where's Cam? - whereis.cam{{end}}</title>
   <meta name="description" content="{{if .AtPub}}Cam is having a pint at {{ .Pub.Name }}. Come pull up a stool and join him!{{else}}Check which pub Cam is at right now so you can join him for a drink.{{end}}">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  {{if .Build.Prerelease}}<meta name="robots" content="noindex, nofollow">{{end}}
+  <meta name="robots" content="noindex, nofollow, noarchive">
 
   <!-- Link previews when the page is shared in a chat -->
   <meta property="og:type" content="website">
