@@ -241,10 +241,11 @@ func (s *Server) SetAllowMockPreview(allow bool) {
 
 // Handler returns the HTTP handler for the server.
 func (s *Server) Handler() http.Handler {
+	h := hideFromSearch(s.mux)
 	if s.build.Prerelease {
-		return prereleaseGuard(s.mux)
+		return prereleaseGuard(h)
 	}
-	return s.mux
+	return h
 }
 
 func (s *Server) routes() {
@@ -961,7 +962,7 @@ func renderAlertsPage(w http.ResponseWriter, status int, title, headline, subtex
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="robots" content="noindex">
+  <meta name="robots" content="noindex, nofollow, noarchive">
   <title>%s - whereis.cam</title>
   <link rel="stylesheet" href="/static/style.css">
   <style>
