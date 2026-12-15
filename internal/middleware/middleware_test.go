@@ -159,6 +159,7 @@ func TestHitTracker(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
 	req.Header.Set("User-Agent", "CamTestAgent/1.0")
 	req.Header.Set("CF-Connecting-IP", "99.88.77.66")
+	req.Header.Set("Referer", "https://search.example/results?q=where+is+cam")
 	handler.ServeHTTP(rec, req)
 
 	// Wait briefly for background goroutine
@@ -171,8 +172,11 @@ func TestHitTracker(t *testing.T) {
 	if stats.TotalHits != 1 {
 		t.Errorf("expected 1 hit recorded, got %d", stats.TotalHits)
 	}
-	if len(stats.RecentHits) > 0 && stats.RecentHits[0].IP != "99.88.77.66" {
-		t.Errorf("expected IP 99.88.77.66, got %q", stats.RecentHits[0].IP)
+	if len(stats.RecentHits) > 0 && stats.RecentHits[0].IP != "99.88.77.0" {
+		t.Errorf("expected the address cut to its /24, got %q", stats.RecentHits[0].IP)
+	}
+	if len(stats.RecentHits) > 0 && stats.RecentHits[0].Referer != "https://search.example" {
+		t.Errorf("expected only the referring site, got %q", stats.RecentHits[0].Referer)
 	}
 
 	// Test ignored route like /static/style.css
@@ -210,5 +214,59 @@ func TestHitTrackerSkipsAPIAndErrors(t *testing.T) {
 	stats, _ := db.GetHitStats()
 	if stats.TotalHits != 0 {
 		t.Errorf("expected API polls and 404s to be skipped, got %d hits", stats.TotalHits)
+	}
+}
+
+func TestAnonymizeIP(t *testing.T) {
+	cases := map[string]string{
+		"203.0.113.77":             "203.0.113.0",
+		" 203.0.113.77 ":           "203.0.113.0",
+		"2001:db8:abcd:12:1:2:3:4": "2001:db8:abcd::",
+		"::ffff:198.51.100.9":      "198.51.100.0",
+		"not an address":           "",
+		"":                         "",
+	}
+	for in, want := range cases {
+		if got := anonymizeIP(in); got != want {
+			t.Errorf("anonymizeIP(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRefererSite(t *testing.T) {
+	cases := map[string]string{
+		"https://search.example/results?q=cam": "https://search.example",
+		"http://friend.example/":               "http://friend.example",
+		"android-app://com.example.chat":       "android-app://com.example.chat",
+		"not a url":                            "",
+		"":                                     "",
+	}
+	for in, want := range cases {
+		if got := refererSite(in); got != want {
+			t.Errorf("refererSite(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHitTrackerTrimsHitsAlreadyStored(t *testing.T) {
+	db, err := storage.Open(filepath.Join(t.TempDir(), "tracker_old.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.RecordHit("/", "203.0.113.77", "UA", "https://friend.example/chat/123"); err != nil {
+		t.Fatal(err)
+	}
+	HitTracker(db)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		stats, _ := db.GetHitStats()
+		if len(stats.RecentHits) == 1 && stats.RecentHits[0].IP == "203.0.113.0" && stats.RecentHits[0].Referer == "https://friend.example" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("stored hit wasn't trimmed: %+v", stats.RecentHits)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
