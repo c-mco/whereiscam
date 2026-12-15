@@ -156,7 +156,7 @@ func (s *Server) inviteMode(status pub.Status) (string, bool) {
 	if status.Offline || !s.invitesEnabled() {
 		return "", false
 	}
-	if override, err := s.store.GetOverrideState(); err == nil && override.Mode == "secret_pint_cheeky" {
+	if override, err := s.overrideState(); err == nil && override.Mode == "secret_pint_cheeky" {
 		return "", false
 	}
 	if status.AtPub {
@@ -538,7 +538,7 @@ func (s *Server) camHasLeft(r *http.Request, pubName string) bool {
 	if status.AtPub {
 		return status.Pub == nil || !strings.EqualFold(status.Pub.Name, pubName)
 	}
-	if override, err := s.store.GetOverrideState(); err == nil && override.Mode != "" && override.Mode != "none" {
+	if override, err := s.overrideState(); err == nil && override.Mode != "" && override.Mode != "none" {
 		return true
 	}
 	// The background poller holds him at the pub until he's been away for

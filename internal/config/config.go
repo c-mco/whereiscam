@@ -45,6 +45,12 @@ type Config struct {
 	// Role is "production" (default) or "prerelease" (pr.whereis.cam: its
 	// own database, sends nothing, banner, hidden from search engines).
 	Role string
+	// ProductionDBPath is production's database. Pre-release reads the
+	// dashboard override (secret pint modes) from it, read-only, so
+	// pr.whereis.cam hides Cam whenever whereis.cam does
+	// (PRODUCTION_DB_PATH; defaults to .env's DB_PATH, then
+	// data/whereiscam.db).
+	ProductionDBPath string
 	// LeaderLockPath is the lock file that picks which copy runs the
 	// background work when two production copies share the database during
 	// a deploy. Defaults to leader.lock next to the database.
@@ -136,6 +142,13 @@ func Load() (*Config, error) {
 	case RolePrerelease:
 		if err := checkPrereleaseDB(cfg.DBPath); err != nil {
 			return nil, err
+		}
+		cfg.ProductionDBPath = os.Getenv("PRODUCTION_DB_PATH")
+		if cfg.ProductionDBPath == "" {
+			cfg.ProductionDBPath = productionDBPath
+			if v, ok := readEnvFileValue(".env", "DB_PATH"); ok && v != "" {
+				cfg.ProductionDBPath = v
+			}
 		}
 	default:
 		return nil, fmt.Errorf("WHEREIS_ROLE must be %q or %q, not %q", RoleProduction, RolePrerelease, cfg.Role)

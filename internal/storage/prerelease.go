@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // prereleaseKeepTables are the only tables whose rows survive into the
@@ -129,3 +130,62 @@ func samePath(a, b string) (bool, error) {
 	}
 	return filepath.Clean(aa) == filepath.Clean(bb), nil
 }
+
+// OverrideReader reads the dashboard override from another copy's database
+// without writing to it: pre-release uses it to follow production's secret
+// pint and manual pub modes live.
+type OverrideReader struct {
+	conn *sql.DB
+}
+
+// OpenOverrideReader opens path read-only. No migrations run, so it never
+// changes the file.
+func OpenOverrideReader(path string) (*OverrideReader, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("production database: %w", err)
+	}
+	conn, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&_busy_timeout=5000")
+	if err != nil {
+		return nil, err
+	}
+	return &OverrideReader{conn: conn}, nil
+}
+
+// Read returns the override as production's dashboard set it. Unlike
+// DB.GetOverrideState it reports a failed read, so the caller can hide Cam
+// rather than guess.
+func (r *OverrideReader) Read() (OverrideState, error) {
+	rows, err := r.conn.Query(`SELECT key, value FROM app_settings WHERE key IN
+		('override_mode', 'override_pub_name', 'override_pub_address', 'override_arrived_at', 'override_updated_at')`)
+	if err != nil {
+		return OverrideState{}, err
+	}
+	defer rows.Close()
+	vals := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return OverrideState{}, err
+		}
+		vals[k] = v
+	}
+	if err := rows.Err(); err != nil {
+		return OverrideState{}, err
+	}
+	st := OverrideState{
+		Mode:       vals["override_mode"],
+		PubName:    vals["override_pub_name"],
+		PubAddress: vals["override_pub_address"],
+		ArrivedAt:  vals["override_arrived_at"],
+	}
+	if st.Mode == "" {
+		st.Mode = "none"
+	}
+	if t, err := time.Parse(time.RFC3339, vals["override_updated_at"]); err == nil {
+		st.UpdatedAt = t
+	}
+	return st, nil
+}
+
+// Close closes the read-only connection.
+func (r *OverrideReader) Close() error { return r.conn.Close() }

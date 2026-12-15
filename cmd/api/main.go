@@ -110,6 +110,20 @@ func main() {
 		log.Printf("Beer invites on: notifying %s", cfg.InviteNotifyService)
 	}
 	server.SetBuild(handlers.Build{Version: version, Prerelease: prerelease})
+	if prerelease {
+		// Pre-release reads the same live Home Assistant as production, so
+		// it must follow production's secret pint modes as they happen, not
+		// the copy of them its own database took at deploy time. If
+		// production's database can't be read, the page hides Cam.
+		reader, err := storage.OpenOverrideReader(cfg.ProductionDBPath)
+		if err != nil {
+			log.Printf("Warning: can't open production's database for the override (%v); hiding Cam's pub", err)
+			server.SetOverrideSource(func() (storage.OverrideState, error) { return storage.OverrideState{}, err })
+		} else {
+			defer reader.Close()
+			server.SetOverrideSource(reader.Read)
+		}
+	}
 	if cfg.AdminPassword == "" {
 		log.Printf("Warning: ADMIN_PASSWORD not set; dashboard password login is disabled")
 	}
