@@ -31,10 +31,10 @@ func contextTestLines(t *testing.T) *LineStore {
 func contextStates(camState string, extra ...homeassistant.EntityState) []homeassistant.EntityState {
 	states := sampleStates(camState, nil)
 	states = append(states, homeassistant.EntityState{
-		EntityID: "zone.origin",
+		EntityID: "zone.office",
 		State:    "0",
 		Attributes: map[string]interface{}{
-			"friendly_name": "Origin",
+			"friendly_name": "Office",
 			"icon":          "mdi:briefcase",
 			"latitude":      -37.8136,
 			"longitude":     144.9631,
@@ -77,7 +77,7 @@ func onlyPrefix(seen map[string]bool, prefixes ...string) bool {
 func newContextDetector(t *testing.T, at time.Time) *Detector {
 	d := NewDetector("person.cam", nil, nil)
 	d.SetLineStore(contextTestLines(t))
-	d.SetWorkZones([]string{"Origin"})
+	d.SetWorkZones([]string{"Office"})
 	d.SetBusyCalendars([]string{"calendar.cam", "sensor.not_a_calendar"})
 	d.SetClock(func() time.Time { return at })
 	return d
@@ -101,18 +101,18 @@ func TestNotAtPubUsesGeneralLinesByDefault(t *testing.T) {
 func TestNotAtPubWorkLines(t *testing.T) {
 	d := newContextDetector(t, ordinaryDay())
 	// By state, the way Home Assistant reports a named zone.
-	if seen := subtextsFor(d, contextStates("Origin")); !onlyPrefix(seen, "WORK") {
+	if seen := subtextsFor(d, contextStates("Office")); !onlyPrefix(seen, "WORK") {
 		t.Fatalf("at work by state: %v", seen)
 	}
 	// By in_zones.
 	states := contextStates("not_home")
-	states[0].Attributes["in_zones"] = []interface{}{"zone.origin"}
+	states[0].Attributes["in_zones"] = []interface{}{"zone.office"}
 	if seen := subtextsFor(d, states); !onlyPrefix(seen, "WORK") {
 		t.Fatalf("at work by in_zones: %v", seen)
 	}
 	// With no work zones set, Origin is just somewhere.
 	d.SetWorkZones(nil)
-	if seen := subtextsFor(d, contextStates("Origin")); !onlyPrefix(seen, "GENERAL", "Scanning", "Taps", "Not at") {
+	if seen := subtextsFor(d, contextStates("Office")); !onlyPrefix(seen, "GENERAL", "Scanning", "Taps", "Not at") {
 		t.Fatalf("work lines with no work zones: %v", seen)
 	}
 }
@@ -159,7 +159,7 @@ func TestNotAtPubContextsCombine(t *testing.T) {
 	if seen := subtextsFor(d, contextStates("not_home")); !onlyPrefix(seen, "CHRISTMAS") {
 		t.Fatalf("christmas: %v", seen)
 	}
-	seen := subtextsFor(d, contextStates("Origin", calendar("calendar.cam", "on", nil)))
+	seen := subtextsFor(d, contextStates("Office", calendar("calendar.cam", "on", nil)))
 	if !onlyPrefix(seen, "CHRISTMAS", "WORK", "BUSY") || !seen["CHRISTMAS line."] || !seen["WORK line."] || !seen["BUSY line."] {
 		t.Fatalf("christmas at work and busy should mix all three: %v", seen)
 	}
@@ -171,7 +171,7 @@ func TestContextWithoutLinesForItFallsBack(t *testing.T) {
 	store.Set([]Line{{"One.", "general"}, {"Two.", "general"}})
 	d := newContextDetector(t, ordinaryDay())
 	d.SetLineStore(store)
-	if seen := subtextsFor(d, contextStates("Origin")); !seen["One."] {
+	if seen := subtextsFor(d, contextStates("Office")); !seen["One."] {
 		t.Fatalf("no general fallback: %v", seen)
 	}
 

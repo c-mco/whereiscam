@@ -21,8 +21,8 @@ func sampleStates(camState string, camInZones []string) []homeassistant.EntitySt
 			Attributes: map[string]interface{}{
 				"friendly_name": "cam",
 				"in_zones":      inZones,
-				"latitude":      -37.7698,
-				"longitude":     144.9458,
+				"latitude":      -38.0500,
+				"longitude":     144.9500,
 			},
 			LastChanged: time.Now().Add(-45 * time.Minute),
 		},
@@ -30,10 +30,10 @@ func sampleStates(camState string, camInZones []string) []homeassistant.EntitySt
 			EntityID: "zone.home",
 			State:    "1",
 			Attributes: map[string]interface{}{
-				"friendly_name": "Fitz",
+				"friendly_name": "Home",
 				"icon":          "mdi:home",
-				"latitude":      -37.7698,
-				"longitude":     144.9458,
+				"latitude":      -38.0500,
+				"longitude":     144.9500,
 				"radius":        26.0,
 			},
 		},
@@ -386,7 +386,7 @@ func TestDetectorNeverExposesPersonGPS(t *testing.T) {
 		t.Errorf("expected no coordinates for a zone without any, got %v,%v", status.Pub.Latitude, status.Pub.Longitude)
 	}
 	for _, link := range []string{status.Directions.GoogleMaps, status.Directions.AppleMaps, status.Directions.OpenStreetMap, status.Directions.Citymapper} {
-		if strings.Contains(link, "-37.7698") || strings.Contains(link, "144.9458") {
+		if strings.Contains(link, "-38.0500") || strings.Contains(link, "144.9500") {
 			t.Errorf("directions leak Cam's GPS fix: %s", link)
 		}
 	}
