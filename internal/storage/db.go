@@ -746,6 +746,53 @@ func (db *DB) RecordHit(path, ip, userAgent, referer string) error {
 	return err
 }
 
+// AnonymizeHits rewrites the ip and referer of stored page hits with ipFn and
+// refFn, touching only rows that change. It returns how many rows changed.
+func (db *DB) AnonymizeHits(ipFn, refFn func(string) string) (int64, error) {
+	rows, err := db.conn.Query("SELECT id, ip, referer FROM page_hits")
+	if err != nil {
+		return 0, err
+	}
+	type change struct {
+		id      int64
+		ip, ref string
+	}
+	var changes []change
+	for rows.Next() {
+		var id int64
+		var ip, ref string
+		if err := rows.Scan(&id, &ip, &ref); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		newIP, newRef := ipFn(ip), refFn(ref)
+		if newIP != ip || newRef != ref {
+			changes = append(changes, change{id, newIP, newRef})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(changes) == 0 {
+		return 0, nil
+	}
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range changes {
+		if _, err := tx.Exec("UPDATE page_hits SET ip = ?, referer = ? WHERE id = ?", c.ip, c.ref, c.id); err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return int64(len(changes)), nil
+}
+
 // PruneHits deletes page hits recorded before cutoff and returns how many were removed.
 func (db *DB) PruneHits(cutoff time.Time) (int64, error) {
 	res, err := db.conn.Exec("DELETE FROM page_hits WHERE created_at < ?", cutoff.UTC())

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -134,7 +135,7 @@ func Recoverer(next http.Handler) http.Handler {
 
 const (
 	hitQueueSize  = 512
-	hitRetention  = 90 * 24 * time.Hour
+	hitRetention  = 30 * 24 * time.Hour
 	hitPruneEvery = 6 * time.Hour
 )
 
@@ -145,7 +146,10 @@ type hitRecord struct {
 // HitTracker records successful non-static, non-API page requests into SQLite.
 // Hits are handed to a single background writer through a bounded queue and
 // dropped when it is full, so request bursts never pile up on SQLite's writer.
-// Hits older than hitRetention are pruned periodically.
+// Hits older than hitRetention are pruned periodically. Addresses are cut down
+// to their network (see anonymizeIP) and referrers to their site before they're
+// stored: the dashboard only needs rough counts, and a log of exactly who looked
+// at a page about where Cam is shouldn't exist.
 func HitTracker(db *storage.DB) func(http.Handler) http.Handler {
 	var queue chan hitRecord
 	if db != nil {
@@ -169,7 +173,7 @@ func HitTracker(db *storage.DB) func(http.Handler) http.Handler {
 				return
 			}
 			select {
-			case queue <- hitRecord{path: path, ip: extractClientIP(r), ua: r.UserAgent(), ref: r.Referer()}:
+			case queue <- hitRecord{path: path, ip: anonymizeIP(extractClientIP(r)), ua: r.UserAgent(), ref: refererSite(r.Referer())}:
 			default:
 				// Queue full; drop the hit rather than block or spawn more work.
 			}
@@ -195,6 +199,12 @@ func runHitWriter(db *storage.DB, queue <-chan hitRecord) {
 		}
 	}
 	prune()
+	// Hits recorded before addresses were trimmed get the same treatment.
+	if n, err := db.AnonymizeHits(anonymizeIP, refererSite); err != nil {
+		log.Printf("trimming stored page hits failed: %v", err)
+	} else if n > 0 {
+		log.Printf("trimmed addresses on %d stored page hits", n)
+	}
 
 	ticker := time.NewTicker(hitPruneEvery)
 	defer ticker.Stop()
@@ -208,6 +218,34 @@ func runHitWriter(db *storage.DB, queue <-chan hitRecord) {
 			prune()
 		}
 	}
+}
+
+// anonymizeIP keeps only the network part of an address: the first three
+// octets of IPv4 (a /24) and the first 48 bits of IPv6. That's still enough
+// to count rough visitor numbers, not enough to single out a household.
+// Anything that isn't an address is dropped.
+func anonymizeIP(ip string) string {
+	parsed := net.ParseIP(strings.TrimSpace(ip))
+	if parsed == nil {
+		return ""
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.Mask(net.CIDRMask(24, 32)).String()
+	}
+	return parsed.Mask(net.CIDRMask(48, 128)).String()
+}
+
+// refererSite keeps only the scheme and host of a referrer, dropping the path
+// and query, which can carry search terms or someone else's page.
+func refererSite(ref string) string {
+	if ref == "" {
+		return ""
+	}
+	u, err := url.Parse(ref)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func extractClientIP(r *http.Request) string {

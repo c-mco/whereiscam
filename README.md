@@ -48,7 +48,7 @@ Styled as **1970s supergraphics meets the Aussie front bar** — gold, orange, b
   - Strict alert isolation: `?mock=pub` preview requests are 100% isolated and never trigger subscriber alerts.
 - 🍺 **Cam's Command Saloon (Dashboard & Control Deck)**:
   - Accessible via `/dashboard` with password protection (`ADMIN_PASSWORD`; password login is disabled when unset). Authelia's `Remote-User` header is only honoured from proxies listed in `TRUSTED_PROXIES`, only on the `DASHBOARD_URL` host when that differs from `BASE_URL`, and only with the matching `X-Proxy-Auth` header when `PROXY_AUTH_SECRET` is set.
-  - **Traffic & Page Hit Analytics**: Live hit counter (All Time, Today, 7 Days), unique visitor IPs, top pages breakdown, and recent hit logs.
+  - **Traffic & Page Hit Analytics**: Live hit counter (All Time, Today, 7 Days), unique visitor networks, top pages breakdown, and recent hit logs. Visitor addresses are cut to their network (/24 or /48), referrers to their site, and hits are kept for 30 days.
   - **Subscriber Management**: View and deactivate email subscribers and monitor active Web Push endpoints.
   - **Two Secret Pint Modes**:
     - 🤫 **Stealth Mode**: Freezes radar to appear completely off-duty ("Cam's not at a pub"), suppressing background alerts and location updates.
