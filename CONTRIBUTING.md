@@ -44,7 +44,7 @@ In `internal/pub/detector.go`:
    - **Icon match**: any beverage/bar icon (e.g. `mdi:glass-mug-variant`, `mdi:beer`, `mdi:pub`, `mdi:cocktail`, `mdi:wine-glass`, `mdi:bottle-wine`, `mdi:tap`, `mdi:liquor`).
    - **Name or ID keywords**: zone entity ID or friendly name contains keywords like `pub`, `bar`, `brewery`, `brewing`, `taphouse`, `taproom`, `tavern`, `hotel`, `arms`, `alehouse`, `distillery`.
    - **Automatic exclusions**: excludes home zones, non-pub venues (shopping malls with `mdi:cart`, transit, schools), and broad suburb zones with radius > 500m.
-   - **Explicit override**: optional `PUB_ZONES` env var if you ever need manual pinning.
+   - **Explicit list**: `PUB_ZONES`, when set, is the whole list: no other zone is guessed, shown or counted. Production should set it.
 2. **Presence Verification**: Cam is considered at a pub if:
    - `person.cam`'s `state` matches the pub zone's friendly name (e.g. `"The Vic"`), OR
    - The pub's zone entity ID is inside `person.cam`'s `in_zones` attribute list, OR
