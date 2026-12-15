@@ -17,6 +17,9 @@ type Invite struct {
 	Note      string
 	IP        string
 	CreatedAt time.Time
+	// OnList says the pub was picked from Cam's locals rather than typed in.
+	// Not stored: it's only used for the notification sent as it's made.
+	OnList    bool
 	Reply     string // "", "omw", "no" or "cometome"
 	ReplyPub  string // the pub named in a "come to me" reply
 	RepliedAt time.Time
