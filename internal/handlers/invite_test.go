@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -169,7 +170,7 @@ func TestInviteRoundTrip(t *testing.T) {
 	if fake.service != "notify.mobile_app_cams_phone" {
 		t.Errorf("service = %q", fake.service)
 	}
-	if n.Title != "Beer invite from Dave" || !strings.Contains(n.Message, "The Vic, now-ish.") || !strings.Contains(n.Message, "first round's on me") {
+	if n.Title != "Beer invite from \u201cDave\u201d" || !strings.Contains(n.Message, "The Vic, now-ish.") || !strings.Contains(n.Message, "first round's on me") {
 		t.Errorf("notification = %+v", n)
 	}
 	if !strings.HasPrefix(n.URL, "https://dash.example/dashboard/invites/") {
@@ -732,5 +733,55 @@ func TestOnMyWayAnswerDropsOnceCamArrives(t *testing.T) {
 	js := get(t, srv, "/static/invite.js").Body.String()
 	if !strings.Contains(js, "if (data.done) {") || !strings.Contains(js, "resetAll();") {
 		t.Error("the page should drop the answer card when Cam has arrived")
+	}
+}
+
+// A name typed into the form isn't checked, so the notification quotes it and
+// says so when the place isn't one of Cam's tracked pubs.
+func TestInviteToAnUnlistedPlaceIsFlagged(t *testing.T) {
+	srv, fake := inviteServer(t, "home", []string{"zone.home"})
+	_, out := postInvite(t, srv, "", map[string]interface{}{"name": "Dave", "pub": "elsewhere", "elsewhere": "Some laneway bar", "when": "now"})
+	if out["success"] != true || fake.count() != 1 {
+		t.Fatalf("create: %v (sent %d)", out, fake.count())
+	}
+	if msg := fake.sent[0].Message; !strings.Contains(msg, "Not one of your locals, and the name isn't checked.") {
+		t.Errorf("an off-list invite should carry the warning, got %q", msg)
+	}
+
+	listed, fake2 := inviteServer(t, "home", []string{"zone.home"})
+	postInvite(t, listed, "", basicInvite())
+	if fake2.count() != 1 || strings.Contains(fake2.sent[0].Message, "Not one of your locals") {
+		t.Errorf("a tracked pub shouldn't carry the warning: %+v", fake2.sent)
+	}
+}
+
+// Anyone on IPv6 gets a whole /64 to pick addresses from, so the hourly limit
+// counts the /64, not the single address.
+func TestInviteLimitCountsAnIPv6NetworkAsOneVisitor(t *testing.T) {
+	srv, _ := inviteServer(t, "home", []string{"zone.home"})
+	for i := 0; i < maxInvitesPerIPPerHour; i++ {
+		ip := fmt.Sprintf("[2001:db8:1:2::%x]", i+1)
+		if rec, out := postInvite(t, srv, ip, basicInvite()); rec.Code != http.StatusOK {
+			t.Fatalf("invite %d: %d %v", i, rec.Code, out)
+		}
+	}
+	if rec, _ := postInvite(t, srv, "[2001:db8:1:2::99]", basicInvite()); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("a fresh address in the same /64 should share the limit, got %d", rec.Code)
+	}
+	if rec, _ := postInvite(t, srv, "[2001:db8:1:3::1]", basicInvite()); rec.Code != http.StatusOK {
+		t.Errorf("a different /64 is a different visitor, got %d", rec.Code)
+	}
+}
+
+func TestInviteSenderKey(t *testing.T) {
+	cases := map[string]string{
+		"203.0.113.5":        "203.0.113.5",
+		"2001:db8:1:2::abcd": "2001:db8:1:2::/64",
+		"not an ip":          "not an ip",
+	}
+	for in, want := range cases {
+		if got := inviteSenderKey(in); got != want {
+			t.Errorf("inviteSenderKey(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

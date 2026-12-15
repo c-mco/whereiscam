@@ -14,6 +14,7 @@ import (
 	"log"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -188,7 +189,7 @@ func (s *Server) inviteViewFor(r *http.Request, status pub.Status) inviteView {
 	}
 	now := s.now()
 	day, _ := s.store.CountInvitesSince(now.Add(-24*time.Hour), "")
-	backAt := s.shoutsBackAt(s.trustedProxies.ClientIP(r), now)
+	backAt := s.shoutsBackAt(inviteSenderKey(s.trustedProxies.ClientIP(r)), now)
 	backIn := ""
 	if !backAt.IsZero() {
 		backIn = shoutsBackIn(backAt, now)
@@ -223,6 +224,20 @@ func (s *Server) publicPub(r *http.Request) string {
 		return ""
 	}
 	return status.Pub.Name
+}
+
+// inviteSenderKey is the address invites are counted, limited and blocked
+// by. An IPv6 visitor usually has a whole /64 to themselves and can use a
+// fresh address from it for every request, which would get round the
+// per-sender limit (and let one person use up the day's ten). So IPv6
+// senders count per /64; IPv4 addresses stay as they are.
+func inviteSenderKey(ip string) string {
+	parsed := net.ParseIP(ip)
+	if parsed == nil || parsed.To4() != nil {
+		return ip
+	}
+	mask := net.CIDRMask(64, 128)
+	return (&net.IPNet{IP: parsed.Mask(mask), Mask: mask}).String()
 }
 
 // ── Cleaning what visitors type ──
@@ -324,8 +339,10 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, sentAnyway)
 		return
 	}
-	ip := s.trustedProxies.ClientIP(r)
-	if s.store.InviteIPBlocked(ip) {
+	rawIP := s.trustedProxies.ClientIP(r)
+	ip := inviteSenderKey(rawIP)
+	// Blocks made before senders were counted per /64 hold the full address.
+	if s.store.InviteIPBlocked(ip) || (rawIP != ip && s.store.InviteIPBlocked(rawIP)) {
 		writeJSON(w, http.StatusOK, sentAnyway)
 		return
 	}
@@ -356,6 +373,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var pubName string
+	onList := false
 	if req.Pub == inviteElsewhere || req.Pub == "" {
 		pubName, err = cleanInviteText(req.Elsewhere, maxInvitePubLen)
 		if err != nil {
@@ -370,6 +388,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		for _, p := range invitePubs(status, kind) {
 			if p == req.Pub {
 				pubName = p
+				onList = true
 				break
 			}
 		}
@@ -385,7 +404,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inv := storage.Invite{Kind: kind, Name: name, PubName: pubName, When: when, Note: note, IP: ip}
+	inv := storage.Invite{Kind: kind, Name: name, PubName: pubName, When: when, Note: note, IP: ip, OnList: onList}
 
 	// The limit checks and the insert go together, so two quick taps can't
 	// both slip under the limit.
@@ -451,11 +470,18 @@ func (s *Server) notifyCamOfInvite(ctx context.Context, inv storage.Invite, curr
 	cfg, notifier := s.inviteSettings, s.inviteNotifier
 	s.mu.Unlock()
 
-	title := fmt.Sprintf("Beer invite from %s", inv.Name)
+	// The name is whatever the sender typed, so it's shown in quotes: anyone
+	// can sign an invite as one of Cam's mates.
+	title := fmt.Sprintf("Beer invite from \u201c%s\u201d", inv.Name)
 	if inv.Kind == inviteKindLure {
-		title = fmt.Sprintf("%s wants you at another pub", inv.Name)
+		title = fmt.Sprintf("\u201c%s\u201d wants you at another pub", inv.Name)
 	}
 	msg := fmt.Sprintf("%s, %s.", inv.PubName, inviteWhen(inv.When))
+	if !inv.OnList {
+		// A place the sender typed, not one of his locals: the kind of
+		// invite someone would use to get him somewhere of their choosing.
+		msg += " Not one of your locals, and the name isn't checked."
+	}
 	if inv.Note != "" {
 		msg += fmt.Sprintf("\n\"%s\"", inv.Note)
 	}
