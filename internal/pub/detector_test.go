@@ -391,3 +391,42 @@ func TestDetectorNeverExposesPersonGPS(t *testing.T) {
 		}
 	}
 }
+
+// With PUB_ZONES set, only those zones are pubs: a zone that merely looks
+// like one (a hotel, a beer icon) is never published or used.
+func TestExplicitPubZonesAreTheWholeList(t *testing.T) {
+	hotel := homeassistant.EntityState{
+		EntityID: "zone.holiday_hotel",
+		State:    "1",
+		Attributes: map[string]interface{}{
+			"friendly_name": "Harbour View Hotel",
+			"icon":          "mdi:bed",
+			"latitude":      -38.0600,
+			"longitude":     144.9600,
+			"radius":        40.0,
+		},
+	}
+	states := append(sampleStates("Harbour View Hotel", []string{"zone.holiday_hotel"}), hotel)
+	states[0].LastChanged = time.Now().Add(-2 * time.Hour)
+
+	// Guessing (no PUB_ZONES) treats the hotel as a pub, which is the risk.
+	if guessed := NewDetector("person.cam", nil, nil).Detect(states); !guessed.AtPub {
+		t.Fatalf("expected the guessing detector to take the hotel for a pub, got %+v", guessed)
+	}
+
+	d := NewDetector("person.cam", []string{"zone.the_vic", "Foreigner"}, nil)
+	status := d.Detect(states)
+	if status.AtPub {
+		t.Errorf("a zone outside PUB_ZONES must not count as a pub, got %+v", status.Pub)
+	}
+	names := map[string]bool{}
+	for _, p := range status.TrackedPubs {
+		names[p.Name] = true
+	}
+	if names["Harbour View Hotel"] {
+		t.Errorf("a zone outside PUB_ZONES must not be published: %+v", status.TrackedPubs)
+	}
+	if !names["The Vic"] || !names["Foreigner"] || len(names) != 2 {
+		t.Errorf("tracked pubs should be exactly the listed ones (by ID or name), got %v", names)
+	}
+}

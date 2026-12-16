@@ -51,6 +51,9 @@ func main() {
 	hassClient := homeassistant.NewClient(cfg.HassURL, cfg.HassToken, cfg.CacheTTL)
 	detector := pub.NewDetector(cfg.PersonEntity, cfg.PubZones, cfg.PubIconKeywords)
 	detector.SetMinDwellTime(cfg.MinDwellTime)
+	if len(cfg.PubZones) == 0 {
+		log.Printf("Warning: PUB_ZONES not set; guessing pubs from zone icons and names, so any matching zone is published")
+	}
 	detector.SetWorkZones(cfg.WorkZones)
 	detector.SetBusyCalendars(cfg.BusyCalendars)
 	if len(cfg.BusyCalendars) > 0 {

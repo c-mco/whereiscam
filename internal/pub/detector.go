@@ -238,9 +238,12 @@ func (d *Detector) isPubZone(zone homeassistant.EntityState) bool {
 	zid := strings.ToLower(zone.EntityID)
 	zname := strings.ToLower(zone.FriendlyName())
 
-	// 1. Explicit list override always wins
-	if d.pubZones[zid] || d.pubZones[zname] {
-		return true
+	// 1. An explicit list (PUB_ZONES) is the whole list. Guessing from icons
+	// and names would publish any other zone that happens to match, with its
+	// coordinates, and say Cam is at the pub whenever he's in it: a holiday
+	// hotel, say, or a friend's place with a beer icon.
+	if len(d.pubZones) > 0 {
+		return d.pubZones[zid] || d.pubZones[zname]
 	}
 
 	// 2. Exclude obvious non-pubs:
