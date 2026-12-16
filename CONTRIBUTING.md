@@ -40,11 +40,7 @@ web/
 
 ### How Pub Detection Works
 In `internal/pub/detector.go`:
-1. **Dynamic Pub Zone Discovery**: Zones in Home Assistant are automatically discovered at runtime without restarting or reconfiguring:
-   - **Icon match**: any beverage/bar icon (e.g. `mdi:glass-mug-variant`, `mdi:beer`, `mdi:pub`, `mdi:cocktail`, `mdi:wine-glass`, `mdi:bottle-wine`, `mdi:tap`, `mdi:liquor`).
-   - **Name or ID keywords**: zone entity ID or friendly name contains keywords like `pub`, `bar`, `brewery`, `brewing`, `taphouse`, `taproom`, `tavern`, `hotel`, `arms`, `alehouse`, `distillery`.
-   - **Automatic exclusions**: excludes home zones, non-pub venues (shopping malls with `mdi:cart`, transit, schools), and broad suburb zones with radius > 500m.
-   - **Explicit list**: `PUB_ZONES`, when set, is the whole list: no other zone is guessed, shown or counted. Production should set it.
+1. **Pub Zones by Icon**: a Home Assistant zone is a pub when, and only when, its icon is one of `PubIcons` (`mdi:glass-mug-variant`, `mdi:glass-mug`, `mdi:beer`, `mdi:glass-wine`, `mdi:glass-cocktail`, `mdi:liquor` and a few more drink icons). Names, entity IDs and radii don't count. New pubs show up as soon as their zone gets one of these icons; give any other zone (a holiday hotel, a mate's place) a different icon and it stays off the site.
 2. **Presence Verification**: Cam is considered at a pub if:
    - `person.cam`'s `state` matches the pub zone's friendly name (e.g. `"The Vic"`), OR
    - The pub's zone entity ID is inside `person.cam`'s `in_zones` attribute list, OR

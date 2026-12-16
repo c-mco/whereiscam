@@ -73,7 +73,7 @@ func TestForcedRefreshIsRateLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	srv, err := NewServer(homeassistant.NewClient(ha.URL, "x", time.Minute), pub.NewDetector("person.cam", nil, nil), nil, nil, store, "")
+	srv, err := NewServer(homeassistant.NewClient(ha.URL, "x", time.Minute), pub.NewDetector("person.cam"), nil, nil, store, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestStatusErrorHidesDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	srv, err := NewServer(homeassistant.NewClient("http://127.0.0.1:1", "x", time.Second), pub.NewDetector("person.cam", nil, nil), nil, nil, store, "")
+	srv, err := NewServer(homeassistant.NewClient("http://127.0.0.1:1", "x", time.Second), pub.NewDetector("person.cam"), nil, nil, store, "")
 	if err != nil {
 		t.Fatal(err)
 	}

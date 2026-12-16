@@ -94,7 +94,7 @@ func TestIndexSaysOfflineWhenHomeAssistantIsDown(t *testing.T) {
 	defer deadHA.Close()
 
 	store, _ := storage.Open(filepath.Join(os.TempDir(), fmt.Sprintf("test_whereis_offline_%d.db", time.Now().UnixNano())))
-	srv, err := NewServer(homeassistant.NewClient(deadHA.URL, "dummy-token", 2*time.Second), pub.NewDetector("person.cam", nil, nil), nil, nil, store, "cam")
+	srv, err := NewServer(homeassistant.NewClient(deadHA.URL, "dummy-token", 2*time.Second), pub.NewDetector("person.cam"), nil, nil, store, "cam")
 	if err != nil {
 		t.Fatalf("failed to create server: %v", err)
 	}
