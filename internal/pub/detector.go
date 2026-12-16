@@ -482,6 +482,13 @@ func (d *Detector) dynamicNotAtPubSubtext(trackedPubs []PubSummary, ctx lineCont
 	return quips[idx]
 }
 
+// OffDutyLine picks a "not at a pub" line the way the page does on an
+// ordinary evening off: the general and date lines, never the work or busy
+// ones. Stealth mode uses it so it can't be told apart from a night in.
+func (d *Detector) OffDutyLine(trackedPubs []PubSummary) string {
+	return d.dynamicNotAtPubSubtext(trackedPubs, lineContext{now: d.now()})
+}
+
 func formatDuration(d time.Duration) string {
 	if d < time.Minute {
 		return "just arrived"

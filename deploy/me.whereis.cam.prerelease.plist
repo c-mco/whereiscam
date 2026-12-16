@@ -6,7 +6,9 @@
   It has its own database (a copy of production's with subscribers, push devices, invites and
   visitor logs removed, refreshed on every deploy), sends no alerts, pushes or invites, refuses
   anything but GET, shows a "Pre-release" banner and tells search engines to stay away.
-  WHEREIS_ROLE=prerelease refuses to start on production's database.
+  WHEREIS_ROLE=prerelease refuses to start on production's database. It does read one thing from
+  production's database, read-only and live: the dashboard override, so a secret pint started on
+  whereis.cam hides Cam on pr.whereis.cam too (PRODUCTION_DB_PATH, default .env's DB_PATH).
 
   Install on stewart:
     cp deploy/me.whereis.cam.prerelease.plist ~/Library/LaunchAgents/

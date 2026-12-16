@@ -98,6 +98,10 @@ type Server struct {
 	invitesTmpl    *template.Template
 	inviteMu       sync.Mutex
 
+	// overrideSource, when set, is where the public page reads the
+	// override from (override.go). Pre-release points it at production.
+	overrideSource OverrideSource
+
 	// Which build this is, and whether it runs the background work
 	// (release.go).
 	build   Build
@@ -459,16 +463,27 @@ func (s *Server) getStatus(r *http.Request) (pub.Status, error) {
 	}
 
 	// Check manual override or secret pint mode
-	if s.store != nil {
-		override, oErr := s.store.GetOverrideState()
+	{
+		override, oErr := s.overrideState()
 		if oErr == nil && override.Mode != "" && override.Mode != "none" {
 			now := time.Now()
 			switch override.Mode {
 			case "secret_pint_stealth":
+				// Stealth has to look exactly like an ordinary evening off:
+				// the same "can't see Cam" page when Home Assistant is down,
+				// and a line from the same pool the page normally picks from.
+				// A line of its own would give the secret pint away.
+				if err != nil {
+					return pub.Status{}, err
+				}
+				subtext := "Cam's not at a pub. Weird."
+				if s.detector != nil {
+					subtext = s.detector.OffDutyLine(trackedPubs)
+				}
 				return pub.Status{
 					AtPub:       false,
 					Headline:    "Cam's not at a pub. Weird.",
-					Subtext:     "Cam is off-duty right now. Checked his regular locals: all clear.",
+					Subtext:     subtext,
 					TrackedPubs: trackedPubs,
 					CheckedAt:   now,
 				}, nil
