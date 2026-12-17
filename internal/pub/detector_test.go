@@ -85,7 +85,7 @@ func sampleStates(camState string, camInZones []string) []homeassistant.EntitySt
 }
 
 func TestDetectorNotAtPub(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := sampleStates("home", []string{"zone.home", "zone.brunswick"})
 
 	status := detector.Detect(states)
@@ -112,7 +112,7 @@ func TestDetectorNotAtPub(t *testing.T) {
 }
 
 func TestDetectorAtPubByState(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := sampleStates("The Vic", []string{"zone.the_vic", "zone.brunswick"})
 
 	status := detector.Detect(states)
@@ -141,7 +141,7 @@ func TestDetectorAtPubByState(t *testing.T) {
 }
 
 func TestDetectorAtPubByInZones(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := sampleStates("Foreigner", []string{"zone.foreigner"})
 
 	status := detector.Detect(states)
@@ -155,7 +155,7 @@ func TestDetectorAtPubByInZones(t *testing.T) {
 }
 
 func TestDetectorDynamicNewlyAddedPubByBeerIcon(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := sampleStates("home", []string{"zone.home"})
 
 	// Cam adds a brand new brewery zone with mdi:beer icon in HA
@@ -190,11 +190,12 @@ func TestDetectorDynamicNewlyAddedPubByBeerIcon(t *testing.T) {
 	}
 }
 
-func TestDetectorDynamicNewlyAddedPubByName(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+// A name that sounds like a pub isn't enough: only the icon counts.
+func TestDetectorIgnoresPubSoundingNames(t *testing.T) {
+	detector := NewDetector("person.cam")
 	states := sampleStates("home", []string{"zone.home"})
 
-	// Cam adds a pub named "The Retreat Hotel" with default or generic icon
+	// A zone named "The Retreat Hotel" with the default icon
 	states = append(states, homeassistant.EntityState{
 		EntityID: "zone.the_retreat",
 		State:    "0",
@@ -215,13 +216,13 @@ func TestDetectorDynamicNewlyAddedPubByName(t *testing.T) {
 			break
 		}
 	}
-	if !found {
-		t.Fatalf("expected 'The Retreat Hotel' to be dynamically discovered as pub by name")
+	if found {
+		t.Fatalf("a zone without a pub icon must not be published, whatever its name")
 	}
 }
 
 func TestDetectorShoppingCenterNotPub(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := sampleStates("Union Square", []string{"zone.union_square"})
 
 	status := detector.Detect(states)
@@ -267,7 +268,7 @@ func TestFormatDuration(t *testing.T) {
 }
 
 func TestDetectorWalkByFilteredOut(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	detector.SetMinDwellTime(5 * time.Minute)
 
 	// Cam just stepped into zone 45 seconds ago (walking by)
@@ -333,7 +334,7 @@ func innerNorthZone() homeassistant.EntityState {
 }
 
 func TestDetectorOverlappingPubsFollowsPersonState(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := append(sampleStates("Inner North", []string{"zone.the_vic", "zone.inner_north"}), innerNorthZone())
 
 	// Map iteration order is random, so repeat to catch any flapping.
@@ -346,7 +347,7 @@ func TestDetectorOverlappingPubsFollowsPersonState(t *testing.T) {
 }
 
 func TestDetectorOverlappingPubsPicksClosestWhenStateIsNotAPub(t *testing.T) {
-	detector := NewDetector("person.cam", nil, nil)
+	detector := NewDetector("person.cam")
 	states := append(sampleStates("not_home", []string{"zone.the_vic", "zone.inner_north"}), innerNorthZone())
 	// Standing in The Vic's beer garden, 10 m from its zone centre.
 	states[0].Attributes["latitude"] = -37.76690
@@ -378,7 +379,7 @@ func TestDetectorNeverExposesPersonGPS(t *testing.T) {
 		}
 	}
 
-	status := NewDetector("person.cam", nil, nil).Detect(states)
+	status := NewDetector("person.cam").Detect(states)
 	if !status.AtPub || status.Pub == nil {
 		t.Fatalf("expected Cam at The Vic, got %+v", status)
 	}
@@ -392,41 +393,40 @@ func TestDetectorNeverExposesPersonGPS(t *testing.T) {
 	}
 }
 
-// With PUB_ZONES set, only those zones are pubs: a zone that merely looks
-// like one (a hotel, a beer icon) is never published or used.
-func TestExplicitPubZonesAreTheWholeList(t *testing.T) {
-	hotel := homeassistant.EntityState{
-		EntityID: "zone.holiday_hotel",
-		State:    "1",
-		Attributes: map[string]interface{}{
-			"friendly_name": "Harbour View Hotel",
-			"icon":          "mdi:bed",
-			"latitude":      -38.0600,
-			"longitude":     144.9600,
-			"radius":        40.0,
-		},
+// Only the zone's icon decides: names, entity IDs and sizes don't, and icons
+// that merely contain a drinks word (sunglasses, chart-bar) don't either.
+func TestOnlyPubIconsMakeAPub(t *testing.T) {
+	cases := []struct {
+		id, name, icon string
+		radius         float64
+		want           bool
+	}{
+		{"zone.local", "The Local", "mdi:glass-mug-variant", 40, true},
+		{"zone.wine_spot", "Wine Spot", "mdi:glass-wine", 30, true},
+		{"zone.big_beer_garden", "Beer Garden", "mdi:beer", 900, true},
+		{"zone.local_icon_case", "Shouty Icon", " MDI:Beer ", 30, true},
+		{"zone.holiday_hotel", "Harbour View Hotel", "mdi:bed", 40, false},
+		{"zone.pub_friend", "Mate's Pub", "mdi:map-marker", 30, false},
+		{"zone.bar_x", "Corner Bar", "", 30, false},
+		{"zone.beach", "Beach", "mdi:sunglasses", 30, false},
+		{"zone.stats", "Stats Office", "mdi:chart-bar", 30, false},
+		{"zone.publisher", "Publisher", "mdi:publish", 30, false},
 	}
-	states := append(sampleStates("Harbour View Hotel", []string{"zone.holiday_hotel"}), hotel)
-	states[0].LastChanged = time.Now().Add(-2 * time.Hour)
-
-	// Guessing (no PUB_ZONES) treats the hotel as a pub, which is the risk.
-	if guessed := NewDetector("person.cam", nil, nil).Detect(states); !guessed.AtPub {
-		t.Fatalf("expected the guessing detector to take the hotel for a pub, got %+v", guessed)
-	}
-
-	d := NewDetector("person.cam", []string{"zone.the_vic", "Foreigner"}, nil)
-	status := d.Detect(states)
-	if status.AtPub {
-		t.Errorf("a zone outside PUB_ZONES must not count as a pub, got %+v", status.Pub)
-	}
-	names := map[string]bool{}
-	for _, p := range status.TrackedPubs {
-		names[p.Name] = true
-	}
-	if names["Harbour View Hotel"] {
-		t.Errorf("a zone outside PUB_ZONES must not be published: %+v", status.TrackedPubs)
-	}
-	if !names["The Vic"] || !names["Foreigner"] || len(names) != 2 {
-		t.Errorf("tracked pubs should be exactly the listed ones (by ID or name), got %v", names)
+	d := NewDetector("person.cam")
+	for _, tc := range cases {
+		z := homeassistant.EntityState{
+			EntityID: tc.id,
+			State:    "0",
+			Attributes: map[string]interface{}{
+				"friendly_name": tc.name,
+				"icon":          tc.icon,
+				"latitude":      -38.0600,
+				"longitude":     144.9600,
+				"radius":        tc.radius,
+			},
+		}
+		if got := d.isPubZone(z); got != tc.want {
+			t.Errorf("%s (%q, icon %q): isPubZone = %v, want %v", tc.id, tc.name, tc.icon, got, tc.want)
+		}
 	}
 }

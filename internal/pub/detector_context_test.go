@@ -75,7 +75,7 @@ func onlyPrefix(seen map[string]bool, prefixes ...string) bool {
 }
 
 func newContextDetector(t *testing.T, at time.Time) *Detector {
-	d := NewDetector("person.cam", nil, nil)
+	d := NewDetector("person.cam")
 	d.SetLineStore(contextTestLines(t))
 	d.SetWorkZones([]string{"Office"})
 	d.SetBusyCalendars([]string{"calendar.cam", "sensor.not_a_calendar"})

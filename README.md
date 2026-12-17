@@ -11,7 +11,7 @@ Styled as **1970s supergraphics meets the Aussie front bar** — gold, orange, b
 ## Features
 
 - 📍 **Home Assistant Integration**: Connects directly to a Home Assistant instance via REST API with in-memory TTL caching.
-- 🍻 **Pub Zones**: `PUB_ZONES` lists the Home Assistant zones that count as pubs, and nothing else is shown. Left unset, it guesses from drink/glass icons, pub/brewery keywords and zone radii, which also publishes any other zone that happens to match.
+- 🍻 **Pub Zones by Icon**: A Home Assistant zone is a pub when its icon is a drinks icon such as `mdi:glass-mug-variant` or `mdi:beer`. Nothing else is shown, and there's nothing to configure.
 - 🏛️ **1970s Supergraphic Pub Aesthetic**:
   - Four-stripe supergraphics that run out of a ringed beer coaster, chunky rounded panels and a pub carpet background.
   - **100% Emoji-Free**: Every icon is a custom retro SVG.

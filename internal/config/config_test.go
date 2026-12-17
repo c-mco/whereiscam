@@ -49,7 +49,6 @@ func TestLoad(t *testing.T) {
 	t.Setenv("HASS_URL", "https://fitz.example.com/")
 	t.Setenv("PORT", "3000")
 	t.Setenv("CACHE_TTL_SECONDS", "45")
-	t.Setenv("PUB_ZONES", "zone.the_vic, zone.the_union")
 	t.Setenv("ADMIN_PASSWORD", "supersecret123")
 
 	cfg, err := Load()
@@ -76,9 +75,6 @@ func TestLoad(t *testing.T) {
 	}
 	if cfg.CacheTTL != 45*time.Second {
 		t.Errorf("expected CacheTTL 45s, got %v", cfg.CacheTTL)
-	}
-	if len(cfg.PubZones) != 2 || cfg.PubZones[0] != "zone.the_vic" || cfg.PubZones[1] != "zone.the_union" {
-		t.Errorf("unexpected PubZones: %v", cfg.PubZones)
 	}
 }
 

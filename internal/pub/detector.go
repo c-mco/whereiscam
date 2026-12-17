@@ -15,9 +15,6 @@ import (
 // Detector determines whether the tracked person is currently at a pub zone.
 type Detector struct {
 	personEntity string
-	pubZones     map[string]bool
-	iconKeywords []string
-	nameKeywords []string
 	minDwellTime time.Duration
 	random       *rand.Rand
 	lines        *LineStore
@@ -30,42 +27,31 @@ type Detector struct {
 	now           func() time.Time
 }
 
-// NewDetector initializes a detector with configuration rules.
-func NewDetector(personEntity string, explicitPubZones []string, iconKeywords []string) *Detector {
-	zoneMap := make(map[string]bool, len(explicitPubZones))
-	for _, z := range explicitPubZones {
-		clean := strings.ToLower(strings.TrimSpace(z))
-		if clean != "" {
-			zoneMap[clean] = true
-		}
-	}
+// PubIcons are the Home Assistant zone icons that mark a pub. A zone is a pub
+// if, and only if, its icon is one of these: names, entity IDs and sizes play
+// no part. To add a pub, give its zone one of these icons in Home Assistant;
+// to keep a zone off the site, give it any other icon.
+var PubIcons = map[string]bool{
+	"mdi:glass-mug":           true,
+	"mdi:glass-mug-variant":   true,
+	"mdi:beer":                true,
+	"mdi:beer-outline":        true,
+	"mdi:glass-pint-outline":  true,
+	"mdi:glass-wine":          true,
+	"mdi:glass-cocktail":      true,
+	"mdi:glass-tulip":         true,
+	"mdi:glass-stange":        true,
+	"mdi:glass-flute":         true,
+	"mdi:bottle-wine":         true,
+	"mdi:bottle-wine-outline": true,
+	"mdi:liquor":              true,
+	"mdi:keg":                 true,
+}
 
-	keywords := make([]string, 0, len(iconKeywords))
-	for _, k := range iconKeywords {
-		clean := strings.ToLower(strings.TrimSpace(k))
-		if clean != "" {
-			keywords = append(keywords, clean)
-		}
-	}
-	if len(keywords) == 0 {
-		keywords = []string{
-			"glass", "beer", "mug", "wine", "pub", "bar",
-			"cocktail", "liquor", "bottle", "brewery", "tap",
-			"pint", "saloon", "tavern", "alcohol", "beverage",
-			"cheers", "whiskey", "spirits",
-		}
-	}
-
-	nameKeywords := []string{
-		"pub", "brewery", "brewing", "taphouse", "taproom",
-		"tavern", "alehouse", "distillery", "saloon", "hotel",
-	}
-
+// NewDetector initializes a detector for the given person entity.
+func NewDetector(personEntity string) *Detector {
 	return &Detector{
 		personEntity: strings.ToLower(strings.TrimSpace(personEntity)),
-		pubZones:     zoneMap,
-		iconKeywords: keywords,
-		nameKeywords: nameKeywords,
 		minDwellTime: 5 * time.Minute,
 		random:       rand.New(rand.NewSource(time.Now().UnixNano())),
 		lines:        NewLineStore(),
@@ -233,81 +219,9 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 	}
 }
 
-// isPubZone evaluates whether a zone qualifies as a pub dynamically.
+// isPubZone reports whether a zone is a pub: its icon is one of PubIcons.
 func (d *Detector) isPubZone(zone homeassistant.EntityState) bool {
-	zid := strings.ToLower(zone.EntityID)
-	zname := strings.ToLower(zone.FriendlyName())
-
-	// 1. An explicit list (PUB_ZONES) is the whole list. Guessing from icons
-	// and names would publish any other zone that happens to match, with its
-	// coordinates, and say Cam is at the pub whenever he's in it: a holiday
-	// hotel, say, or a friend's place with a beer icon.
-	if len(d.pubZones) > 0 {
-		return d.pubZones[zid] || d.pubZones[zname]
-	}
-
-	// 2. Exclude obvious non-pubs:
-	// Exclude home zone
-	if zid == "zone.home" || zname == "home" || strings.Contains(zname, "home") {
-		return false
-	}
-	icon := strings.ToLower(zone.Icon())
-	if icon == "mdi:home" || strings.HasPrefix(icon, "mdi:home-") {
-		return false
-	}
-
-	// Exclude non-pub facilities (supermarkets, shopping, schools, transport, offices)
-	nonPubIcons := []string{
-		"cart", "shopping", "store", "school", "hospital",
-		"airport", "train", "bus", "office", "briefcase", "gym", "doctor", "bank",
-	}
-	for _, npi := range nonPubIcons {
-		if strings.Contains(icon, npi) {
-			return false
-		}
-	}
-
-	// Exclude broad suburb / municipality zones (pubs rarely exceed 500m radius)
-	if radius, ok := zone.Radius(); ok && radius > 500 {
-		return false
-	}
-
-	// 3. Match by beverage / pub icons
-	for _, kw := range d.iconKeywords {
-		if strings.Contains(icon, kw) {
-			return true
-		}
-	}
-
-	// 4. Match by zone entity name or ID keywords (e.g. zone.pub_something, The Retreat Hotel, etc.)
-	if strings.HasPrefix(zid, "zone.pub_") || strings.HasSuffix(zid, "_pub") {
-		return true
-	}
-	for _, nkw := range d.nameKeywords {
-		if containsWord(zname, nkw) || containsWord(strings.TrimPrefix(zid, "zone."), nkw) {
-			return true
-		}
-	}
-
-	// Also check for "bar" explicitly
-	if containsWord(zname, "bar") || strings.Contains(zid, "_bar") || strings.Contains(zid, "bar_") {
-		return true
-	}
-
-	return false
-}
-
-// containsWord checks if word is present as a standalone token or part of name.
-func containsWord(s, word string) bool {
-	fields := strings.FieldsFunc(s, func(r rune) bool {
-		return r == ' ' || r == '-' || r == '_' || r == '.'
-	})
-	for _, f := range fields {
-		if strings.EqualFold(f, word) {
-			return true
-		}
-	}
-	return false
+	return PubIcons[strings.ToLower(strings.TrimSpace(zone.Icon()))]
 }
 
 // selectPubZone returns the single pub zone the person is in, choosing the

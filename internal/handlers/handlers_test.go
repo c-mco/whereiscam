@@ -76,7 +76,7 @@ func createMockServer(camState string, camInZones []string) (*httptest.Server, *
 	}))
 
 	hassClient := homeassistant.NewClient(mockHA.URL, "dummy-token", 5*time.Second)
-	detector := pub.NewDetector("person.cam", nil, nil)
+	detector := pub.NewDetector("person.cam")
 
 	tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf("test_whereis_%d.db", time.Now().UnixNano()))
 	store, _ := storage.Open(tmpDir)

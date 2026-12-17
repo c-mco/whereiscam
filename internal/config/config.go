@@ -21,8 +21,6 @@ type Config struct {
 	// Set to 127.0.0.1 when only a local reverse proxy should reach the app.
 	BindAddr        string
 	CacheTTL        time.Duration
-	PubZones        []string
-	PubIconKeywords []string
 	ResendAPIKey    string
 	ResendFrom      string
 	SubscribersPath string
@@ -93,7 +91,6 @@ func Load() (*Config, error) {
 		Port:            getEnv("PORT", "8080"),
 		BindAddr:        getEnv("BIND_ADDR", ""),
 		CacheTTL:        15 * time.Second,
-		PubIconKeywords: []string{"glass", "beer", "mug", "wine", "pub", "bar", "cocktail", "liquor"},
 		ResendAPIKey:    getEnv("RESEND_API_KEY", ""),
 		ResendFrom:      getEnv("RESEND_FROM", "Cam's Pub Radar <alerts@whereis.cam>"),
 		SubscribersPath: getEnv("SUBSCRIBERS_PATH", "data/subscribers.json"),
@@ -120,14 +117,6 @@ func Load() (*Config, error) {
 		if ttlSec, err := strconv.Atoi(strings.TrimSpace(ttlStr)); err == nil && ttlSec >= 0 {
 			cfg.CacheTTL = time.Duration(ttlSec) * time.Second
 		}
-	}
-
-	if zonesStr := os.Getenv("PUB_ZONES"); zonesStr != "" {
-		cfg.PubZones = splitAndTrim(zonesStr, ",")
-	}
-
-	if keywordsStr := os.Getenv("PUB_ICON_KEYWORDS"); keywordsStr != "" {
-		cfg.PubIconKeywords = splitAndTrim(keywordsStr, ",")
 	}
 
 	if proxiesStr := os.Getenv("TRUSTED_PROXIES"); proxiesStr != "" {

@@ -68,7 +68,7 @@ func TestAppIntegration(t *testing.T) {
 	}
 
 	hassClient := homeassistant.NewClient(cfg.HassURL, cfg.HassToken, cfg.CacheTTL)
-	detector := pub.NewDetector(cfg.PersonEntity, cfg.PubZones, cfg.PubIconKeywords)
+	detector := pub.NewDetector(cfg.PersonEntity)
 
 	server, err := handlers.NewServer(hassClient, detector, nil, nil, nil, "cam")
 	if err != nil {
