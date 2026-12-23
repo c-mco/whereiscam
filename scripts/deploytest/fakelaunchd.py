@@ -11,6 +11,10 @@ Jobs are JSON files in DIR/jobs/<label>.json:
 Supported launchctl commands, with gui/<uid>/<label> targets:
   print, kickstart [-k], kill SIGTERM|SIGKILL|TERM|KILL, bootstrap gui/<uid> <plist-or-label>, bootout
 Like launchd, a KeepAlive job isn't restarted sooner than 10 s after it last started.
+
+To act out macOS killing a launch for a launch constraint (as after a reboot), create
+DIR/codesign-kill/<label>: the job's next start fails, `print` shows
+"last exit reason = OS_REASON_CODESIGNING", and the file is removed.
 """
 import json
 import os
@@ -31,7 +35,9 @@ class Job:
         self.proc = None
         self.started = 0.0
         self.last_exit = None
+        self.last_reason = None
         self.want_stop = False
+        self.base = None
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -39,6 +45,17 @@ class Job:
     def start(self):
         if self.running():
             return
+        flag = os.path.join(self.base or "", "codesign-kill", self.label)
+        if self.base and os.path.exists(flag):
+            os.unlink(flag)
+            self.proc = None
+            self.last_exit = None
+            self.last_reason = "OS_REASON_CODESIGNING"
+            self.started = time.time()
+            if self.spec.get("keep_alive") is True:
+                self.restart_at = self.started + THROTTLE
+            return
+        self.last_reason = None
         env = dict(os.environ)
         env.update(self.spec.get("env", {}))
         out = open(self.spec["stdout"], "ab")
@@ -67,6 +84,7 @@ class Launchd:
         with open(os.path.join(self.base, "jobs", label + ".json")) as f:
             spec = json.load(f)
         job = Job(label, spec)
+        job.base = self.base
         self.jobs[label] = job
         if spec.get("run_at_load"):
             job.start()
@@ -115,6 +133,8 @@ class Launchd:
                     lines.append(f"\tpid = {job.proc.pid}")
                 if job.last_exit is not None:
                     lines.append(f"\tlast exit code = {job.last_exit}")
+                if job.last_reason:
+                    lines.append(f"\tlast exit reason = {job.last_reason}")
                 lines.append("}")
                 return 0, "\n".join(lines)
             if cmd == "kickstart":
