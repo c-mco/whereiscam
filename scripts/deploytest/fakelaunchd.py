@@ -12,7 +12,7 @@ Supported launchctl commands, with gui/<uid>/<label> targets:
   print, kickstart [-k], kill SIGTERM|SIGKILL|TERM|KILL, bootstrap gui/<uid> <plist-or-label>, bootout
 Like launchd, a KeepAlive job isn't restarted sooner than 10 s after it last started.
 
-To act out macOS killing a launch for a launch constraint (as after a reboot), create
+To act out macOS killing the first launch of a new build (login-item launch constraint), create
 DIR/codesign-kill/<label>: the job's next start fails, `print` shows
 "last exit reason = OS_REASON_CODESIGNING", and the file is removed.
 """

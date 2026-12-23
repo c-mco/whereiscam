@@ -325,10 +325,13 @@ job_pid() {
 
 job_running() { [ -n "$(job_pid "$1")" ]; }
 
-# macOS kills a launch with "Launch Constraint Violation" (launchd: last exit reason =
-# OS_REASON_CODESIGNING) when a job's binary has been replaced since launchd last pinned it,
-# typically the first launch of a swapped binary after a reboot. launchd then marks the job
-# "needs LWCR update" and the next launch goes through. Seen on 2026-12-17 with the stand-in.
+# macOS refuses the first launch of every new build of a job it loaded at login. Jobs loaded at
+# login are registered with Background Task Management ("managed LWCR" in launchctl print), which
+# pins them to their program's code signature; our builds are ad-hoc signed, so that pin is the
+# exact binary. A new build at the same path is killed at launch ("Launch Constraint Violation",
+# last exit reason OS_REASON_CODESIGNING), launchd re-pins to it ("Requesting LWCR update on next
+# spawn") and the next launch goes through. Jobs loaded by hand with launchctl bootstrap aren't
+# pinned, which is why this only started after the reboot on 2026-12-17.
 killed_at_launch() {
   "$launchctl_cmd" print "$domain/$1" 2>/dev/null | grep -q 'last exit reason = OS_REASON_CODESIGNING'
 }
@@ -378,7 +381,7 @@ wait_for() {
     # Killed by macOS at launch (see killed_at_launch): start it once more. Not in the first
     # two seconds, when the reason may still be left over from an earlier run.
     if [ -z "$pid" ] && [ "$retried" = 0 ] && [ "$i" -gt 2 ] && killed_at_launch "$job"; then
-      log "macOS stopped $job at launch (launch constraint, usually the first start after a reboot); starting it once more"
+      log "macOS refused the new $job binary until launchd re-pins it (login-item launch constraint); starting it once more"
       retried=1
       start_job "$job" || true
       sleep 1
