@@ -590,6 +590,23 @@
             <span style="font-size: 1.4rem;">🛠️</span>
             <h2 class="control-box-title">Alert & Radar Tools</h2>
           </div>
+
+          <div style="margin-bottom: 20px;">
+            <div class="control-label">Waiting On The Walk-By Filter</div>
+            {{if .PendingVisit}}
+              <p style="font-size: 0.85rem; margin-bottom: 8px;">
+                The radar has you at <strong>{{.PendingVisit.Name}}</strong> since {{.PendingVisit.ArrivedAt}}.
+                Alerts go out by themselves in about {{.PendingVisit.MinutesLeft}} min{{if ne .PendingVisit.MinutesLeft 1}}s{{end}}.
+              </p>
+              <button type="button" class="btn-primary-dash" id="btnSendNow" data-click="send-now" style="padding: 10px 14px; font-size: 0.85rem;">
+                🍺 Send Alerts Now &rarr;
+              </button>
+            {{else}}
+              <p style="font-size: 0.8rem; color: var(--text-muted);">
+                Nothing waiting. When you walk into a pub, alerts wait until you've been there {{.DwellMinutes}} mins; this is where you can send them straight away.
+              </p>
+            {{end}}
+          </div>
           
           <div style="margin-bottom: 20px;">
             <div class="control-label">Send Safe Test Email Alert</div>
@@ -945,6 +962,29 @@
       }
     }
 
+    async function sendAlertsNow() {
+      const btn = document.getElementById('btnSendNow');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/admin/send-now', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: '{}'
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('🍺 ' + data.message);
+          setTimeout(() => location.reload(), 900);
+        } else {
+          showToast('Error: ' + (data.error || 'Failed to send'));
+          if (btn) btn.disabled = false;
+        }
+      } catch (err) {
+        showToast('Network error: ' + err.message);
+        if (btn) btn.disabled = false;
+      }
+    }
+
     async function removeSubscriber(id) {
       if (!confirm('Deactivate this subscriber?')) return;
       try {
@@ -971,6 +1011,7 @@
       "clear-override": () => clearOverride(),
       "secret-pint": (el) => setSecretPint(el.dataset.mode),
       "test-push": () => triggerTestPush(),
+      "send-now": () => sendAlertsNow(),
       "remove-subscriber": (el) => removeSubscriber(Number(el.dataset.id)),
     };
     document.addEventListener("click", (e) => {

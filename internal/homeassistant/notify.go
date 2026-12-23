@@ -29,6 +29,9 @@ type Notification struct {
 	Actions []Action
 	// AlertOnce stops a replacement (same Tag) buzzing the phone again.
 	AlertOnce bool
+	// Clear removes the notification with this Tag from the phone instead
+	// of showing anything (the companion app's "clear_notification").
+	Clear bool
 }
 
 // Action is one notification button.
@@ -64,6 +67,13 @@ func (c *Client) Notify(ctx context.Context, service string, n Notification) err
 	payload := map[string]any{
 		"title":   n.Title,
 		"message": n.Message,
+	}
+	if n.Clear {
+		if n.Tag == "" {
+			return fmt.Errorf("clearing a notification needs its tag")
+		}
+		data = map[string]any{"tag": n.Tag}
+		payload = map[string]any{"message": "clear_notification"}
 	}
 	if len(data) > 0 {
 		payload["data"] = data

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"whereis.cam/internal/homeassistant"
@@ -25,6 +26,23 @@ type Detector struct {
 	// event's title, place and people never leave Home Assistant's answer.
 	busyCalendars map[string]bool
 	now           func() time.Time
+
+	// early is a visit Cam confirmed by hand before the walk-by filter
+	// passed (ConfirmNow). It only matches that one stay: the same zone and
+	// the same arrival time.
+	earlyMu sync.Mutex
+	early   PendingVisit
+}
+
+// PendingVisit is a pub zone Cam is in that the walk-by filter hasn't
+// confirmed yet.
+type PendingVisit struct {
+	Name     string
+	EntityID string
+	// Since is when Cam's tracker entered the zone (person last_changed).
+	Since time.Time
+	// ConfirmsAt is when the walk-by filter will confirm it by itself.
+	ConfirmsAt time.Time
 }
 
 // PubIcons are the Home Assistant zone icons that mark a pub. A zone is a pub
@@ -179,7 +197,8 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 		}
 
 		// Walk-by filter: if dwell time has not reached the threshold, Cam is just walking past
-		if d.minDwellTime <= 0 || dwell >= d.minDwellTime {
+		// (unless he has confirmed this stay himself with ConfirmNow).
+		if d.minDwellTime <= 0 || dwell >= d.minDwellTime || d.confirmedEarly(pubZone.EntityID, since) {
 			duration := formatDuration(dwell)
 			directions := BuildDirectionsByAddress(pubName, address)
 			if lat != 0 || lon != 0 {
@@ -218,6 +237,61 @@ func (d *Detector) Detect(states []homeassistant.EntityState) Status {
 		CheckedAt:   now,
 	}
 }
+
+// PendingVisit reports the pub zone Cam is in when the walk-by filter hasn't
+// confirmed it yet and he hasn't confirmed it himself. It picks the zone the
+// same way Detect does.
+func (d *Detector) PendingVisit(states []homeassistant.EntityState) (PendingVisit, bool) {
+	if d.minDwellTime <= 0 {
+		return PendingVisit{}, false
+	}
+	var person *homeassistant.EntityState
+	pubZones := make(map[string]homeassistant.EntityState)
+	for i := range states {
+		st := &states[i]
+		id := strings.ToLower(st.EntityID)
+		if strings.EqualFold(st.EntityID, d.personEntity) {
+			person = st
+		} else if strings.HasPrefix(id, "zone.") && d.isPubZone(*st) {
+			pubZones[id] = *st
+		}
+	}
+	if person == nil || person.LastChanged.IsZero() {
+		return PendingVisit{}, false
+	}
+	zone, ok := d.selectPubZone(*person, pubZones)
+	if !ok {
+		return PendingVisit{}, false
+	}
+	since := person.LastChanged
+	if d.now().Sub(since) >= d.minDwellTime || d.confirmedEarly(zone.EntityID, since) {
+		return PendingVisit{}, false
+	}
+	return PendingVisit{
+		Name:       zone.FriendlyName(),
+		EntityID:   zone.EntityID,
+		Since:      since,
+		ConfirmsAt: since.Add(d.minDwellTime),
+	}, true
+}
+
+// ConfirmNow skips the walk-by filter for this one visit: from now on Detect
+// reports Cam at the visit's pub, as if he'd been there long enough. A new
+// stay (another zone, or the same zone entered again) is filtered as usual.
+func (d *Detector) ConfirmNow(v PendingVisit) {
+	d.earlyMu.Lock()
+	d.early = PendingVisit{Name: v.Name, EntityID: strings.ToLower(v.EntityID), Since: v.Since}
+	d.earlyMu.Unlock()
+}
+
+func (d *Detector) confirmedEarly(zoneID string, since time.Time) bool {
+	d.earlyMu.Lock()
+	defer d.earlyMu.Unlock()
+	return d.early.EntityID != "" && d.early.EntityID == strings.ToLower(zoneID) && d.early.Since.Equal(since)
+}
+
+// MinDwellTime is how long Cam must be in a pub zone before it counts.
+func (d *Detector) MinDwellTime() time.Duration { return d.minDwellTime }
 
 // isPubZone reports whether a zone is a pub: its icon is one of PubIcons.
 func (d *Detector) isPubZone(zone homeassistant.EntityState) bool {

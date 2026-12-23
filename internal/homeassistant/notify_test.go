@@ -89,3 +89,23 @@ func TestNotifySendsActionsAndAlertOnce(t *testing.T) {
 		t.Errorf("second action = %v", actions[1])
 	}
 }
+
+func TestNotifyClearSendsClearNotification(t *testing.T) {
+	var got map[string]any
+	ha := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ha.Close()
+	c := NewClient(ha.URL, "tok", time.Second)
+	if err := c.Notify(context.Background(), "mobile_app_cams_phone", Notification{Tag: "whereis-arrival", Clear: true, Title: "ignored"}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := got["data"].(map[string]any)
+	if got["message"] != "clear_notification" || got["title"] != nil || data["tag"] != "whereis-arrival" || len(data) != 1 {
+		t.Errorf("payload = %v", got)
+	}
+	if err := c.Notify(context.Background(), "mobile_app_cams_phone", Notification{Clear: true}); err == nil {
+		t.Error("clearing without a tag should be refused")
+	}
+}

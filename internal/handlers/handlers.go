@@ -69,12 +69,15 @@ type Server struct {
 	awaySince     time.Time
 	pubSwitchHold time.Duration
 	pubLeaveGrace time.Duration
-	now           func() time.Time
-	sessions      map[string]time.Time
-	loginFailures map[string]*loginFailure
-	signupCounts  map[string]*loginFailure
-	signupsHour   loginFailure // every signup, from anyone, this hour
-	pushSubCounts map[string]*loginFailure
+	// arrivalNotified is the visit Cam's phone has an arrival notification
+	// for (arrival.go); zero when there's none.
+	arrivalNotified pub.PendingVisit
+	now             func() time.Time
+	sessions        map[string]time.Time
+	loginFailures   map[string]*loginFailure
+	signupCounts    map[string]*loginFailure
+	signupsHour     loginFailure // every signup, from anyone, this hour
+	pushSubCounts   map[string]*loginFailure
 
 	// The private lines API (lines.go).
 	pubLinesToken    string
@@ -322,6 +325,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /dashboard/login", s.handleDashboardLogin)
 	s.mux.HandleFunc("POST /dashboard/logout", s.handleDashboardLogout)
 	s.mux.HandleFunc("POST /api/admin/override", s.handleAdminOverride)
+	s.mux.HandleFunc("POST /api/admin/send-now", s.handleAdminSendNow)
 	s.mux.HandleFunc("POST /api/admin/test-alert", s.handleAdminTestAlert)
 	s.mux.HandleFunc("POST /api/admin/test-push", s.handleAdminTestPush)
 	s.mux.HandleFunc("POST /api/admin/subscribers/unsubscribe", s.handleAdminDeactivateSub)
@@ -610,29 +614,7 @@ func (s *Server) checkPubTransition(status pub.Status) {
 		}
 
 		// New arrival at a pub, or a confirmed move to a different one.
-		s.pendingPub = ""
-		s.lastPubState = true
-		s.lastPubName = name
-		s.recordVisit(name, now)
-		mapURL := ""
-		if status.Directions != nil {
-			mapURL = status.Directions.GoogleMaps
-		}
-
-		arrivedAt := status.Pub.ArrivedAt
-		if arrivedAt == "" {
-			arrivedAt = pub.FormatClockTime(now)
-		}
-
-		// 1. Dispatch Email Alerts
-		if s.alertsService != nil {
-			s.goAlert(func() { s.alertsService.SendPubAlert(name, arrivedAt, mapURL) })
-		}
-
-		// 2. Dispatch Web Push Alerts (Debounced with 3-hour cooldown)
-		if s.pushService != nil {
-			s.goAlert(func() { s.pushService.BroadcastPubAlert(name, arrivedAt, "https://whereis.cam") })
-		}
+		s.announceLocked(status, now)
 		return
 	}
 
@@ -650,6 +632,36 @@ func (s *Server) checkPubTransition(status pub.Status) {
 		s.lastPubState = false
 		s.lastPubName = ""
 		s.awaySince = time.Time{}
+	}
+}
+
+// announceLocked records Cam's arrival at status.Pub and sends the email and
+// push alerts. s.mu must be held.
+func (s *Server) announceLocked(status pub.Status, now time.Time) {
+	name := status.Pub.Name
+	s.pendingPub = ""
+	s.awaySince = time.Time{}
+	s.lastPubState = true
+	s.lastPubName = name
+	s.recordVisit(name, now)
+	mapURL := ""
+	if status.Directions != nil {
+		mapURL = status.Directions.GoogleMaps
+	}
+
+	arrivedAt := status.Pub.ArrivedAt
+	if arrivedAt == "" {
+		arrivedAt = pub.FormatClockTime(now)
+	}
+
+	// 1. Dispatch Email Alerts
+	if s.alertsService != nil {
+		s.goAlert(func() { s.alertsService.SendPubAlert(name, arrivedAt, mapURL) })
+	}
+
+	// 2. Dispatch Web Push Alerts (Debounced with 3-hour cooldown)
+	if s.pushService != nil {
+		s.goAlert(func() { s.pushService.BroadcastPubAlert(name, arrivedAt, "https://whereis.cam") })
 	}
 }
 
@@ -705,6 +717,7 @@ func (s *Server) RunBackgroundPoller(ctx context.Context, interval time.Duration
 			}
 			status := s.detector.Detect(states)
 			s.checkPubTransition(status)
+			s.checkArrivalNotification(states)
 		}
 	}
 }
@@ -1127,7 +1140,11 @@ type dashboardViewData struct {
 	TrackedPubs            []pub.PubSummary
 	PersonEntity           string
 	RawPersonState         string
-	Nonce                  string
+	// PendingVisit is set while Cam is in a pub zone the walk-by filter
+	// hasn't confirmed yet, so the dashboard can offer to send alerts now.
+	PendingVisit *pendingVisitView
+	DwellMinutes int
+	Nonce        string
 }
 
 func (s *Server) isAuthenticated(r *http.Request) bool {
@@ -1238,7 +1255,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	rawState := "unknown"
 	var trackedPubs []pub.PubSummary
 	personEntity := "person.cam"
+	var pendingView *pendingVisitView
+	dwellMinutes := 5
 	if s.detector != nil {
+		dwellMinutes = int(s.detector.MinDwellTime().Minutes())
 		personEntity = s.detector.PersonEntity()
 	}
 
@@ -1247,6 +1267,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		if err == nil && s.detector != nil {
 			detStatus := s.detector.Detect(states)
 			trackedPubs = detStatus.TrackedPubs
+			if v, ok := s.detector.PendingVisit(states); ok {
+				pendingView = newPendingVisitView(v, s.now())
+			}
 			for _, st := range states {
 				if strings.EqualFold(st.EntityID, personEntity) {
 					rawState = st.State
@@ -1269,6 +1292,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		TrackedPubs:            trackedPubs,
 		PersonEntity:           personEntity,
 		RawPersonState:         rawState,
+		PendingVisit:           pendingView,
+		DwellMinutes:           dwellMinutes,
 		Nonce:                  middleware.Nonce(r),
 	}
 
@@ -1439,19 +1464,11 @@ func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Mode == "secret_pint_stealth" || req.Mode == "secret_pint_cheeky" {
-		err := s.store.SetOverrideState(storage.OverrideState{
-			Mode:      req.Mode,
-			UpdatedAt: time.Now().UTC(),
-		})
-		if err != nil {
+		if err := s.setSecretPint(req.Mode); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": err.Error()})
 			return
 		}
-		s.mu.Lock()
-		s.lastPubState = false
-		s.lastPubName = ""
-		s.mu.Unlock()
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "message": "Secret pint mode activated"})
 		return
