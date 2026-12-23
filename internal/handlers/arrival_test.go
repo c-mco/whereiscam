@@ -259,7 +259,13 @@ func TestArrivalTapForgedOrStaleIgnored(t *testing.T) {
 	poll(srv, radar)
 	waitAlerts(t, srv)
 	good := actionFor(t, fake.last().Actions, "Stealth")
-	tap(srv, good[:len(good)-1]+"0")
+	// Change the signature's last character to a different one (a fixed "0" would
+	// be no change at all whenever the real signature already ends in 0).
+	last := "0"
+	if strings.HasSuffix(good, "0") {
+		last = "1"
+	}
+	tap(srv, good[:len(good)-1]+last)
 	tap(srv, strings.Replace(actionFor(t, fake.last().Actions, "Send now"), "_send_", "_stealth_", 1))
 	tap(srv, arrivalActionPrefix+"stealth_1_abc")
 	if o, _ := srv.store.GetOverrideState(); o.Mode != "" && o.Mode != "none" {
