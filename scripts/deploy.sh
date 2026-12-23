@@ -325,6 +325,14 @@ job_pid() {
 
 job_running() { [ -n "$(job_pid "$1")" ]; }
 
+# macOS kills a launch with "Launch Constraint Violation" (launchd: last exit reason =
+# OS_REASON_CODESIGNING) when a job's binary has been replaced since launchd last pinned it,
+# typically the first launch of a swapped binary after a reboot. launchd then marks the job
+# "needs LWCR update" and the next launch goes through. Seen on 2026-12-17 with the stand-in.
+killed_at_launch() {
+  "$launchctl_cmd" print "$domain/$1" 2>/dev/null | grep -q 'last exit reason = OS_REASON_CODESIGNING'
+}
+
 start_job() { "$launchctl_cmd" kickstart "$domain/$1" >/dev/null; }
 
 # SIGTERM lets the app finish requests and alert sends (it exits within 8 s). The main copy has
@@ -364,9 +372,18 @@ supports_handoff() { health_body "$1" | grep -q '"version":'; }
 # wait_for JOB URL VERSION OLD_PID: a process other than OLD_PID answers as VERSION, and is still
 # the same process and healthy 5 s later (KeepAlive would otherwise hide a crash loop).
 wait_for() {
-  local job="$1" url="$2" want="$3" old_pid="$4" pid _
-  for _ in $(seq 1 30); do
+  local job="$1" url="$2" want="$3" old_pid="$4" pid i retried=0
+  for i in $(seq 1 30); do
     pid="$(job_pid "$job")"
+    # Killed by macOS at launch (see killed_at_launch): start it once more. Not in the first
+    # two seconds, when the reason may still be left over from an earlier run.
+    if [ -z "$pid" ] && [ "$retried" = 0 ] && [ "$i" -gt 2 ] && killed_at_launch "$job"; then
+      log "macOS stopped $job at launch (launch constraint, usually the first start after a reboot); starting it once more"
+      retried=1
+      start_job "$job" || true
+      sleep 1
+      continue
+    fi
     if [ -n "$pid" ] && [ "$pid" != "$old_pid" ] && healthy_as "$url" "$want"; then
       sleep 5
       if [ "$(job_pid "$job")" = "$pid" ] && healthy_as "$url" "$want"; then

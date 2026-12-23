@@ -13,6 +13,7 @@
 #   - a build that dies on the main port: production goes back, with no failed requests
 #   - manual promotion, and --rollback, with no failed requests
 #   - only one copy runs the background work at a time
+#   - macOS killing a launch for a launch constraint (as after a reboot): started once more
 #
 # Tests the committed HEAD (not uncommitted changes). Needs go, git, curl, sqlite3, python3, nginx.
 # usage: scripts/test-deploy.sh [BASE]
@@ -357,7 +358,23 @@ check "recorded as deployed" "$c2" "$(state deployed)"
 run_deploy
 check "the timer doesn't redeploy the rolled-back commit" "$c2" "$(version_on $port_main)"
 
-say "8. --status"
+# ── 8. macOS kills the launch ──────────────────────────────────────────────────────────────────
+
+say "8. macOS kills pre-release and the stand-in at launch once (launch constraint, after a reboot)"
+c8="$(push_commit "deploy test: after a reboot")"
+echo pass > "$T/ci/$c8"
+mkdir -p "$T/launchd/codesign-kill"
+touch "$T/launchd/codesign-kill/me.whereis.cam.prerelease" "$T/launchd/codesign-kill/me.whereis.cam.standin"
+under_load run_deploy
+check "deploy.sh succeeds" 0 "$rc"
+check "no failed requests" 0 "$load_failed"
+check "production on the new build" "$c8" "$(version_on $port_main)"
+check "pre-release on the new build" "$c8" "$(version_on $port_pr)"
+check_grep "pre-release started once more" "macOS stopped me.whereis.cam.prerelease at launch" "$T/deploy.log"
+check_grep "stand-in started once more" "macOS stopped me.whereis.cam.standin at launch" "$T/deploy.log"
+if job_running me.whereis.cam.standin; then bad "stand-in still running"; else pass "stand-in stopped"; fi
+
+say "9. --status"
 run_deploy --status
 check "--status runs" 0 "$rc"
 tail -n 8 "$T/deploy.log" | sed 's/^/  ..   /'
