@@ -223,8 +223,8 @@ func (s *Server) StartInviteActionListener(ctx context.Context) {
 	go listener.ListenForEvents(ctx, notificationActionEvent, s.handleNotificationAction)
 }
 
-// handleNotificationAction answers an invite, or an arrival notification
-// (arrival.go), from a button tap. Taps on any other notification's buttons,
+// handleNotificationAction answers an invite, an arrival notification
+// (arrival.go) or the resume notification (resume.go), from a button tap. Taps on any other notification's buttons,
 // and ids that don't check out, are ignored.
 func (s *Server) handleNotificationAction(ev homeassistant.Event) {
 	action, _ := ev.Data["action"].(string)
@@ -233,6 +233,10 @@ func (s *Server) handleNotificationAction(ev homeassistant.Event) {
 	}
 	if strings.HasPrefix(action, arrivalActionPrefix) {
 		s.handleArrivalAction(action)
+		return
+	}
+	if strings.HasPrefix(action, resumeActionPrefix) {
+		s.handleResumeAction(action)
 		return
 	}
 	if !strings.HasPrefix(action, inviteActionPrefix) || s.store == nil {

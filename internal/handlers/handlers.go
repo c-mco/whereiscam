@@ -1452,12 +1452,11 @@ func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Mode == "clear" || req.Mode == "none" {
-		if err := s.store.ClearOverrideState(); err != nil {
+		if err := s.resumeAutoRadar(r.Context()); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": err.Error()})
 			return
 		}
-		s.resyncPubState(r.Context())
 
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": true, "message": "Override cleared"})
 		return
@@ -1491,18 +1490,19 @@ func (s *Server) handleAdminOverride(w http.ResponseWriter, r *http.Request) {
 			addr = pub.ResolvePubAddress(req.PubName)
 		}
 
-		err := s.store.SetOverrideState(storage.OverrideState{
+		manual := storage.OverrideState{
 			Mode:       "manual_pub",
 			PubName:    req.PubName,
 			PubAddress: addr,
 			ArrivedAt:  arrivedAt,
 			UpdatedAt:  time.Now().UTC(),
-		})
-		if err != nil {
+		}
+		if err := s.store.SetOverrideState(manual); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"success": false, "error": err.Error()})
 			return
 		}
+		s.notifyOverrideOn(manual)
 		s.recordVisit(req.PubName, time.Now())
 
 		if req.Notify {

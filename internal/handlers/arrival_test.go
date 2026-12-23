@@ -70,6 +70,18 @@ func arrivalServer(t *testing.T, invites bool) (*Server, *fakeRadar, *fakeNotifi
 	return srv, radar, fake
 }
 
+// has reports whether a notification with this tag was sent (a clear, or not).
+func (f *fakeNotifier) has(tag string, clear bool) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, n := range f.sent {
+		if n.Tag == tag && n.Clear == clear {
+			return true
+		}
+	}
+	return false
+}
+
 // poll is one run of the background poller.
 func poll(srv *Server, radar *fakeRadar) {
 	states := radar.get()
@@ -216,8 +228,11 @@ func TestArrivalTapSecretModes(t *testing.T) {
 			if err != nil || o.Mode != mode {
 				t.Fatalf("override = %+v %v, want %s", o, err, mode)
 			}
-			if !fake.last().Clear {
+			if !fake.has(arrivalTag, true) {
 				t.Error("the arrival notification should be cleared")
+			}
+			if !fake.has(resumeTag, false) {
+				t.Error("the phone should get the resume notification")
 			}
 			// When the 5 minutes are up, nothing goes out.
 			radar.set("The Vic", time.Now().Add(-10*time.Minute))
