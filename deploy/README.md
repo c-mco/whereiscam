@@ -59,6 +59,16 @@ launchctl kill SIGTERM gui/$(id -u)/me.whereis.cam.standin
 Copy `deploy/me.whereis.cam.plist` over `~/stewart/scripts/me.whereis.cam.plist` too, so the two
 don't drift.
 
+**After a reboot, macOS refuses each new build once.** Jobs that macOS loads at login (all three of
+these, after the first reboot) are registered as login items and pinned to their program's code
+signature. Our builds are only ad-hoc signed, so the pin is the exact binary, and the first launch of
+every new build is killed ("Launch Constraint Violation", `last exit reason =
+OS_REASON_CODESIGNING` in `launchctl print`). launchd then re-pins the job to the new build and the
+next launch works. `deploy.sh` starts the job once more when it sees that, and logs "macOS refused
+the new … binary"; production restarts itself 10 s later anyway. Jobs loaded by hand with the
+commands above aren't pinned until the next reboot. Signing with a self-signed certificate most
+likely wouldn't help: the pin follows an Apple-issued Team ID, which only a paid Developer ID has.
+
 **5. Fill in pre-release now** (otherwise it appears with the next commit). This deploys the same
 commit again, through pre-release and the stand-in:
 
