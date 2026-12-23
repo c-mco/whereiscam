@@ -124,18 +124,21 @@ func (s *Server) sendAlertsNow(ctx context.Context, want *pub.PendingVisit) (pub
 	return v, nil
 }
 
-// setSecretPint turns on a secret pint mode, which holds all alerts.
+// setSecretPint turns on a secret pint mode, which holds all alerts, and puts
+// the "Resume auto radar" notification on Cam's phone (resume.go).
 func (s *Server) setSecretPint(mode string) error {
 	if s.store == nil {
 		return errors.New("storage unavailable")
 	}
-	if err := s.store.SetOverrideState(storage.OverrideState{Mode: mode, UpdatedAt: time.Now().UTC()}); err != nil {
+	state := storage.OverrideState{Mode: mode, UpdatedAt: time.Now().UTC()}
+	if err := s.store.SetOverrideState(state); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	s.lastPubState = false
 	s.lastPubName = ""
 	s.mu.Unlock()
+	s.notifyOverrideOn(state)
 	return nil
 }
 
