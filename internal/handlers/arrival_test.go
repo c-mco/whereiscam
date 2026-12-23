@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -82,11 +83,16 @@ func (f *fakeNotifier) has(tag string, clear bool) bool {
 	return false
 }
 
-// poll is one run of the background poller.
+// poll is one run of the background poller. It waits for the phone
+// notifications it started, as the real 30 s between polls does: two polls
+// back to back would otherwise race their sends (a notification and its clear).
 func poll(srv *Server, radar *fakeRadar) {
 	states := radar.get()
 	srv.checkPubTransition(srv.detector.Detect(states))
 	srv.checkArrivalNotification(states)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	srv.WaitForAlerts(ctx)
 }
 
 func announced(srv *Server) (bool, string) {
