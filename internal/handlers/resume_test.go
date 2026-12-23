@@ -96,6 +96,7 @@ func TestTapResumeEndsOverride(t *testing.T) {
 func TestDashboardResumeClearsPhoneNotification(t *testing.T) {
 	srv, _, fake := arrivalServer(t, true)
 	adminPost(t, srv, "/api/admin/override", `{"mode":"secret_pint_stealth"}`)
+	waitAlerts(t, srv) // the phone gets the notification before Cam can resume
 	if rec, out := adminPost(t, srv, "/api/admin/override", `{"mode":"clear"}`); rec.Code != 200 {
 		t.Fatalf("clear: %d %v", rec.Code, out)
 	}
